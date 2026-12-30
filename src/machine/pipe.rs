@@ -1,21 +1,15 @@
-//! Fluid pipe (`rustpower_2:pipe`): port of `TilePipe`, `FluidBuffer` and `PipeLib.movePipeLiquid`.
-//!
-//! Pure logic over a map of pipe tiles; the engine layer feeds neighbours and the world tick.
-
 use crate::WorldCoord;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// Packet sub-id for the buffer-only update (`TilePipe.sendItemUpdate`).
 pub const SUBID_PIPE_BUFFER: u8 = 11;
-/// Per-step transfer floor when pressures differ.
+
 pub const PRESSURE_FLOW: i32 = 25;
-/// Maximum level of a pipe (and pump) buffer: `FluidBuffer.getMaxLevel`.
+
 pub const PIPE_MAX_LEVEL: i32 = 1000;
-/// Pressure a tank container reports, as `PipeLib` normalises it.
+
 pub const TANK_PRESSURE: i32 = 100;
 
-/// `FluidBuffer`: a typed level with changes deferred to the next tick (`Delta`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FluidBuffer {
     pub fluid_type: i32,
@@ -33,7 +27,6 @@ impl FluidBuffer {
         PIPE_MAX_LEVEL
     }
 
-    /// `getLevel`: folds `delta` into `level` once per world tick (low 16 bits).
     pub fn get_level(&mut self, world_tick: i64) -> i32 {
         let lt = (world_tick & 0xFFFF) as i32;
         if lt == self.last_tick {
@@ -53,13 +46,11 @@ impl FluidBuffer {
         self.delta += lvl;
     }
 
-    /// How a block entity keeps it.
     pub fn text(&self) -> String {
         let (n, at) = (self.fluid_type, self.last_tick);
         format!("{n} {} {} {at}", self.level, self.delta)
     }
 
-    /// Reads `text`; an empty one for anything else.
     pub fn read(text: &str) -> Self {
         let mut n = text.split(' ').map_while(|n| n.parse().ok());
         let mut next = || n.next().unwrap_or(0);
@@ -72,19 +63,18 @@ impl FluidBuffer {
     }
 }
 
-/// `TilePipe` state. `cover_sides`/`covers` mirror `TileCovered` (cover class is `covers[i] >> 8`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pipe {
     pub pressure: i32,
     pub buffer: FluidBuffer,
     pub cover_sides: u8,
     pub covers: [u16; 6],
-    /// Cached connections (`ConCache`), `None` when stale.
+
     pub con_cache: Option<u8>,
 }
 
 impl Pipe {
-    /// `getPipeConnectableSides`: all six, minus sides with a cover of class < 3.
+
     pub fn connectable_sides(&self) -> u8 {
         let mut tr = 63u8;
         for i in 0..6 {
@@ -95,7 +85,6 @@ impl Pipe {
         tr
     }
 
-    /// `getPipeFlangeSides`: straight runs and dead ends have no flanges.
     pub fn flange_sides(&self) -> u8 {
         let c = self.con_cache.unwrap_or(0);
         if c == 3 || c == 12 || c == 48 || c.count_ones() == 1 {
@@ -110,7 +99,6 @@ impl Pipe {
     }
 }
 
-/// Pure pressure rule of `TilePipe.g()` from the neighbours' pressures (None = not a pipe/tank).
 pub fn average_pressure(neighbours: &[Option<i32>]) -> i32 {
     let (mut pr, mut d, mut min, mut max) = (0i32, 0, 0i32, 0i32);
     for p in neighbours.iter().flatten() {
@@ -131,8 +119,6 @@ pub fn average_pressure(neighbours: &[Option<i32>]) -> i32 {
     min.max(max.min(pr / d + pr.signum()))
 }
 
-/// Persisted form of a buffer (`FluidBuffer.writeToNBT`). The original writes the
-/// tick under `lck` but reads `ltk`, so it never survives a reload; we keep that.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FluidBufferTag {
     #[serde(rename = "type")]
@@ -159,7 +145,6 @@ impl FluidBuffer {
         self.last_tick = 0;
     }
 
-    /// `writeToPacket`: (type, level) as two UVLC values.
     pub fn write_packet(&self) -> (u32, u32) {
         (self.fluid_type as u32, self.level as u32)
     }
@@ -170,25 +155,22 @@ impl FluidBuffer {
     }
 }
 
-/// `ITankContainer` side as `PipeLib` sees it (a BuildRust-style tank).
 pub trait PipeTank {
-    /// `getTankPressure` (sign only matters).
+
     fn tank_pressure(&self) -> i32;
-    /// Contents as (fluid id, amount); fluid id 0 = a liquid with no registered class.
+
     fn liquid(&self) -> Option<(i32, i32)>;
     fn capacity(&self) -> i32;
-    /// Removes up to `qty`, returns what was drained.
+
     fn drain(&mut self, qty: i32) -> i32;
-    /// Adds `qty` of `fluid_id`, returns what was accepted.
+
     fn fill(&mut self, fluid_id: i32, qty: i32) -> i32;
 }
 
-/// `PipeLib.getPressure` for tanks: the sign scaled to +-100.
 pub fn tank_pressure_norm(p: i32) -> i32 {
     p.signum() * TANK_PRESSURE
 }
 
-/// The tank half of `PipeLib.movePipeLiquid`: moves between a pipe-like buffer and a tank.
 pub fn move_liquid_tank(
     src_pressure: i32,
     f1: &mut FluidBuffer,
@@ -234,8 +216,6 @@ pub fn move_liquid_tank(
     }
 }
 
-/// What goes from one buffer at its pressure to the next (`PipeLib.movePipeLiquid`); false for
-/// nothing.
 pub fn flow(from: (i32, &mut FluidBuffer), to: (i32, &mut FluidBuffer), world_tick: i64) -> bool {
     let ((p1, f1), (p2, f2)) = (from, to);
     if p1 < p2 {
@@ -259,14 +239,13 @@ pub fn flow(from: (i32, &mut FluidBuffer), to: (i32, &mut FluidBuffer), world_ti
     true
 }
 
-/// A set of pipes by position.
 #[derive(Debug, Default, Clone)]
 pub struct PipeWorld {
     pub pipes: HashMap<WorldCoord, Pipe>,
 }
 
 impl PipeWorld {
-    /// `PipeLib.getConnections` for the pipe at `pos`: connectable sides facing a connectable neighbour.
+
     pub fn connections(&self, pos: WorldCoord) -> u8 {
         let Some(p) = self.pipes.get(&pos) else {
             return 0;
@@ -285,7 +264,6 @@ impl PipeWorld {
         trs
     }
 
-    /// One `TilePipe.g()` server tick: pressure update, then liquid movement.
     pub fn tick_pipe(&mut self, pos: WorldCoord, world_tick: i64) {
         if !self.pipes.contains_key(&pos) {
             return;
@@ -308,7 +286,6 @@ impl PipeWorld {
         self.move_liquid(pos, con, world_tick);
     }
 
-    /// `PipeLib.movePipeLiquid` between pipes.
     pub fn move_liquid(&mut self, pos: WorldCoord, sides: u8, world_tick: i64) {
         for i in 0..6i32 {
             if sides & (1 << i) == 0 {
@@ -341,7 +318,7 @@ mod tests {
     fn buffer_defers_delta_to_next_tick() {
         let mut b = FluidBuffer::default();
         b.add_level(1, 10);
-        assert_eq!(b.get_level(0), 0); // same tick as last_tick=0: unchanged
+        assert_eq!(b.get_level(0), 0);
         assert_eq!(b.get_level(1), 10);
         b.add_level(1, -10);
         assert_eq!(b.get_level(2), 0);
@@ -383,7 +360,7 @@ mod tests {
     #[test]
     fn liquid_flows_downhill_and_levels() {
         let mut w = PipeWorld::default();
-        // sides 4/5 are z in the original's numbering; x axis uses 16/32 handled by coord_step
+
         let (a, b) = (wc(0), wc(1));
         let mut pa = Pipe::default();
         pa.buffer.fluid_type = 1;

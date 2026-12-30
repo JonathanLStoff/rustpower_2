@@ -1,27 +1,18 @@
-//! Ejector (`rustpower_2:ejector`): port of `TileEject` and `TileEjectBase`.
-//!
-//! Pure logic. On a redstone rising edge the ejector takes one item from its first non-empty
-//! slot into a tube buffer and pushes it out of its rear face; a refused item plugs the buffer
-//! and is retried on a tile tick. The engine layer supplies `handle_item` (offering the item
-//! to the tube or inventory behind).
-
 use super::base::MachineFlags;
 use super::breaker::{BufferedItem, TubeBuffer, BLOCKED_RETRY_DELAY, TUBE_STATE_BOUNCE};
 use crate::ItemStack;
 use rekkit_core::side::Direction;
 use serde::{Deserialize, Serialize};
 
-/// Number of inventory slots (`k_()`).
 pub const EJECTOR_SLOTS: usize = 9;
-/// Per-slot stack limit (`c()`).
+
 pub const EJECTOR_STACK_LIMIT: u32 = 64;
-/// Ticks before the next drain/reset tick.
+
 pub const EJECT_TICK_DELAY: u32 = 5;
-/// `ContainerEject`: 3x3 grid origin and the player inventory origin; screen 176x166.
+
 pub const EJECTOR_GRID_ORIGIN: [f32; 2] = [62.0, 17.0];
 pub const EJECTOR_INVENTORY_ORIGIN: [f32; 2] = [8.0, 84.0];
 
-/// Slot positions of `ContainerEject` (index = `j + i * 3`).
 pub fn slot_positions() -> Vec<[f32; 2]> {
     let mut v = Vec::new();
     for i in 0..3 {
@@ -35,7 +26,6 @@ pub fn slot_positions() -> Vec<[f32; 2]> {
     v
 }
 
-/// `TileEject`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TileEjector {
     pub rotation: Direction,
@@ -56,17 +46,14 @@ impl TileEjector {
         }
     }
 
-    /// Tubes connect on the rear face (`getTubeConnectableSides`).
     pub fn can_connect_tube(&self, side: Direction) -> bool {
         side == self.rotation
     }
 
-    /// `tubeItemCanEnter`.
     pub fn tube_item_can_enter(&self, side: Direction, state: i32) -> bool {
         side == self.rotation && state == TUBE_STATE_BOUNCE
     }
 
-    /// `tubeWeight`.
     pub fn tube_weight(&self, side: Direction, state: i32) -> usize {
         if self.tube_item_can_enter(side, state) {
             self.buffer.size()
@@ -75,7 +62,6 @@ impl TileEjector {
         }
     }
 
-    /// `tubeItemEnter`: a bounced item re-enters through the rear.
     pub fn tube_item_enter(&mut self, side: Direction, state: i32, item: BufferedItem) -> bool {
         if self.tube_item_can_enter(side, state) {
             self.buffer.add_bounce(item);
@@ -87,7 +73,6 @@ impl TileEjector {
         }
     }
 
-    /// `getSizeInventorySide`: nothing on the rear face, nine slots elsewhere.
     pub fn inventory_size_for_side(&self, side: Direction) -> usize {
         if side == self.rotation {
             0
@@ -96,7 +81,6 @@ impl TileEjector {
         }
     }
 
-    /// `a(int, int)`: take up to `n` items out of a slot.
     pub fn take(&mut self, slot: usize, n: u32) -> Option<ItemStack> {
         let stack = self.contents.get_mut(slot)?.as_mut()?;
         if stack.count <= n {
@@ -108,7 +92,6 @@ impl TileEjector {
         Some(out)
     }
 
-    /// `a(int, ItemStack)`: set a slot, clamping the stack to the limit.
     pub fn set(&mut self, slot: usize, stack: Option<ItemStack>) {
         if let Some(cell) = self.contents.get_mut(slot) {
             *cell = stack.map(|mut s| {
@@ -118,7 +101,6 @@ impl TileEjector {
         }
     }
 
-    /// `onBlockRemoval`: slot contents and the buffer drop into the world.
     pub fn take_all_for_drop(&mut self) -> Vec<ItemStack> {
         let mut out: Vec<ItemStack> = self
             .contents
@@ -130,7 +112,6 @@ impl TileEjector {
         out
     }
 
-    /// `drainBuffer`: eject from the back; a refusal plugs the buffer.
     pub fn drain_buffer(&mut self, handle_item: &mut dyn FnMut(&BufferedItem) -> bool) {
         while let Some(last) = self.buffer.last() {
             if !handle_item(last) {
@@ -144,7 +125,6 @@ impl TileEjector {
         }
     }
 
-    /// `handleExtract`: one item from the first non-empty slot into the buffer, then drain.
     pub fn handle_extract(&mut self, handle_item: &mut dyn FnMut(&BufferedItem) -> bool) -> bool {
         for n in 0..EJECTOR_SLOTS {
             if self.contents[n].as_ref().is_some_and(|s| s.count > 0) {
@@ -158,7 +138,6 @@ impl TileEjector {
         false
     }
 
-    /// `onBlockNeighborChange`. Returns true when the engine must update the block.
     pub fn on_neighbor_change(
         &mut self,
         powered: bool,
@@ -181,7 +160,6 @@ impl TileEjector {
         false
     }
 
-    /// `onTileTick`; returns true when the active flag changed (client update needed).
     pub fn on_tile_tick(&mut self, handle_item: &mut dyn FnMut(&BufferedItem) -> bool) -> bool {
         self.scheduled_tick = None;
         if !self.buffer.is_empty() {

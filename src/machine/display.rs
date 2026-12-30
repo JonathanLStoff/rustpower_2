@@ -1,6 +1,3 @@
-//! Display terminal Redbus device: port of `TileDisplay` (register file, blitter, keyboard
-//! ring buffer), `ContainerDisplay` (RLE screen sync) and `GuiDisplay` (key encoding).
-
 use serde::{Deserialize, Serialize};
 
 pub const COLS: usize = 80;
@@ -15,7 +12,7 @@ pub struct Display {
     pub mem_row: u8,
     pub curs_x: u8,
     pub curs_y: u8,
-    /// 0 = off, 1 = solid, 2 = blink.
+
     pub curs_mode: u8,
     pub kb_start: u8,
     pub kb_pos: u8,
@@ -55,7 +52,7 @@ impl Default for Display {
 }
 
 impl Display {
-    /// Rotation from the placer's yaw: `floor(yaw * 4 / 360 + 0.5) + 1 & 3`.
+
     pub fn rotation_from_yaw(yaw: f32) -> i32 {
         ((yaw * 4.0 / 360.0 + 0.5).floor() as i32 + 1) & 3
     }
@@ -107,7 +104,6 @@ impl Display {
         }
     }
 
-    /// Server side of a GUI key packet (`TileDisplay.pushKey`): dropped when the ring is full.
     pub fn push_key(&mut self, b: u8) {
         let np = (self.kb_pos + 1) & 15;
         if np != self.kb_start {
@@ -116,7 +112,6 @@ impl Display {
         }
     }
 
-    /// Per-tick update (`g()`): run the blitter. Returns true when the screen may have changed.
     pub fn tick(&mut self) -> bool {
         self.run_blitter()
     }
@@ -158,7 +153,7 @@ impl Display {
                 } else if m == 3 {
                     let (w, h) = (w as usize, h as usize);
                     let soffs = self.blit_ys as usize * COLS + self.blit_xs as usize;
-                    // Forward row-major copy, as the original (overlap is not buffered).
+
                     for j in 0..h {
                         for i in 0..w {
                             self.screen[doffs + COLS * j + i] = self.screen[soffs + COLS * j + i];
@@ -172,9 +167,6 @@ impl Display {
     }
 }
 
-/// Key code the GUI sends for a key press (`GuiDisplay.a(char, int)`). `lwjgl` is the LWJGL
-/// key code, `ch` the typed character, `ctrl`/`shift` the modifier state (shift -> 64, ctrl -> 32
-/// in the original's `p()`/`o()` order). Returns `None` when nothing is sent.
 pub fn encode_key(ch: char, lwjgl: i32, shift: bool, ctrl: bool) -> Option<u8> {
     let ch = if ch == '\n' { '\r' } else { ch };
     let m = (if shift { 64 } else { 0 }) | (if ctrl { 32 } else { 0 });
@@ -197,7 +189,6 @@ pub fn encode_key(ch: char, lwjgl: i32, shift: bool, ctrl: bool) -> Option<u8> {
     })
 }
 
-/// Decompress a `ContainerDisplay` RLE screen update into `out`.
 pub fn rle_decompress(compress: &[u8], out: &mut [u8]) {
     let (mut opos, mut i) = (0usize, 0usize);
     while i < compress.len() {

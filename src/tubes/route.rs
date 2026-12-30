@@ -1,30 +1,21 @@
-//! `TubeLib.RouteFinder`: the way an item takes through a network of tubes to the closest thing
-//! that has a use for it.
-
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashSet};
 use std::hash::Hash;
 
-/// The longest search, in tubes: a loop of thousands must not stop the game.
 const MAX_TUBES: usize = 4096;
 
-/// What is across one side of a tube.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Beyond {
-    /// It takes the item, at this cost.
+
     Takes(u32),
-    /// A tube the item may pass, at this cost.
+
     Tube(u32),
 }
 
-/// Sides 0..6 set in `mask`.
 pub fn sides(mask: u8) -> impl Iterator<Item = u8> {
     (0..6).filter(move |n| mask & (1 << n) != 0)
 }
 
-/// The side out of `sides` of `from` that leads to the closest taker, if any does. `first` is
-/// the side preferred among equals; `look` says what is across a side of a place, and where
-/// that is.
 pub fn find<P: Copy + Eq + Hash>(
     from: P,
     out_of: u8,
@@ -33,14 +24,14 @@ pub fn find<P: Copy + Eq + Hash>(
 ) -> Option<u8> {
     struct Found<P> {
         at: P,
-        /// The side of `from` this way starts with.
+
         start: u8,
-        /// The side of `at` it was entered by.
+
         side: u8,
         solved: bool,
     }
     let mut found: Vec<Found<P>> = Vec::new();
-    // By cost, then in the order they were found.
+
     let mut queue = BinaryHeap::new();
     let mut seen = HashSet::new();
     let mut add = |queue: &mut BinaryHeap<_>, found: &mut Vec<_>, at, n: u8, start, cost: u64| {
@@ -93,7 +84,6 @@ mod tests {
 
     type At = (i32, i32);
 
-    /// `t` tube, `r` restrictor, `C` chest, on a plane: sides 2 up, 3 down, 4 left, 5 right.
     fn search(map: &[&str], from: At, out_of: u8, first: u8) -> Option<u8> {
         let cells: HashMap<At, char> = (0..)
             .zip(map)

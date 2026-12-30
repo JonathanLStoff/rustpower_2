@@ -1,12 +1,3 @@
-//! Flora: flax crop, indigo flower, rubber sapling, rubber leaves and the rubber tree.
-//!
-//! Specification reference: `planning/mods/rustpower_2.md` §5 Plants & Trees.
-//! Java reference: `eloraam/world/{BlockCustomCrops,BlockCustomFlower,BlockCustomLeaves,
-//! WorldGenRubberTree,ItemCustomSeeds}.java` and `RedPowerWorld#GenerateSurface`.
-//!
-//! All logic is pure: randomness is passed in as already-rolled values or a closure
-//! `rng(bound) -> 0..bound`, so the engine layer owns world access and the RNG.
-
 pub const FLAX_CROP_ID: &str = "rustpower_2:flax_crop";
 pub const INDIGO_FLOWER_ID: &str = "rustpower_2:indigo_flower";
 pub const RUBBER_SAPLING_ID: &str = "rustpower_2:rubber_sapling";
@@ -14,29 +5,27 @@ pub const RUBBER_LEAVES_ID: &str = "rustpower_2:rubber_leaves";
 pub const RUBBER_LOG_ID: &str = "rustpower_2:rubber_log";
 pub const FLAX_SEEDS_ID: &str = "rustpower_2:flax_seeds";
 
-/// Flax stage at which the lower half is ripe (`md == 4`); `5` is the upper half.
 pub const FLAX_RIPE_LOWER: u8 = 4;
 pub const FLAX_UPPER: u8 = 5;
-/// Minimum light at the block above for flax to grow or be fertilized (9).
+
 pub const FLAX_MIN_LIGHT: u8 = 9;
-/// Growth chance per random tick is 1 in this many (30).
+
 pub const FLAX_GROWTH_ODDS: u32 = 30;
-/// Sapling light and odds (`BlockCustomFlower#a`): light >= 9, 1 in 300 per random tick.
+
 pub const SAPLING_MIN_LIGHT: u8 = 9;
 pub const SAPLING_GROWTH_ODDS: u32 = 300;
-/// Leaves drop a sapling 1 time in 20.
+
 pub const LEAF_SAPLING_ODDS: u32 = 20;
-/// Leaf decay: a flagged leaf looks for a log within this many leaf steps (4).
+
 pub const LEAF_LOG_RANGE: u8 = 4;
-/// Rubber trees generated per chunk in jungle biomes.
+
 pub const RUBBER_TREES_PER_CHUNK: u32 = 6;
 
-/// Block metadata of the flower block (`BlockCustomFlower`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FlowerKind {
     Indigo,
     Sapling,
-    /// Sapling in its second growth stage (meta 2, drops/pick as a sapling).
+
     SaplingGrown,
 }
 
@@ -55,7 +44,7 @@ impl FlowerKind {
             Self::SaplingGrown => 2,
         }
     }
-    /// Dropped damage value: meta 2 drops as 1 (`BlockCustomFlower#c`).
+
     pub fn drop_meta(self) -> u8 {
         match self {
             Self::SaplingGrown => 1,
@@ -64,17 +53,15 @@ impl FlowerKind {
     }
 }
 
-/// Outcome of a flower-block random tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SaplingTick {
     None,
-    /// meta 1 -> meta 2
+
     Advance,
-    /// meta 2 -> replace by a tree (restored to meta 1 sapling if generation fails)
+
     GrowTree,
 }
 
-/// `BlockCustomFlower#a` random tick. `roll_300` is `random.nextInt(300)`.
 pub fn sapling_tick(meta: u8, light_above: u8, roll_300: u32) -> SaplingTick {
     if (meta != 1 && meta != 2) || light_above < SAPLING_MIN_LIGHT || roll_300 != 0 {
         return SaplingTick::None;
@@ -86,9 +73,6 @@ pub fn sapling_tick(meta: u8, light_above: u8, roll_300: u32) -> SaplingTick {
     }
 }
 
-/// Flax can stay planted (`BlockCustomCrops#g`). `below_is_tilled_soil` is
-/// "farmland with nonzero moisture/meta"-agnostic; `below_flax_meta` is the flax meta
-/// of the block underneath when it is flax.
 pub fn flax_can_stay(
     meta: u8,
     below_is_farmland: bool,
@@ -104,10 +88,8 @@ pub fn flax_can_stay(
     meta == FLAX_RIPE_LOWER || above_air
 }
 
-/// The ages of the crop block that show stages 0 to 4; the top half has the last one.
 pub const FLAX_AGES: [u8; 5] = [0, 2, 4, 6, 7];
 
-/// The stage of a flax block from its `age` and `half`.
 pub fn flax_stage(age: &str, half: &str) -> u8 {
     if half == "upper" {
         return FLAX_UPPER;
@@ -117,7 +99,6 @@ pub fn flax_stage(age: &str, half: &str) -> u8 {
     past as u8 - 1
 }
 
-/// A block as a flax plant looks at it: its name, and its stage where it is flax.
 pub struct Near {
     pub block: String,
     pub stage: Option<u8>,
@@ -137,14 +118,11 @@ impl Near {
     }
 }
 
-/// Whether flax of `stage` stays between `below` and `above`.
 pub fn flax_stands(stage: u8, below: &Near, above: &Near) -> bool {
     let farmland = below.block == "minecraft:farmland";
     flax_can_stay(stage, farmland, below.stage, above.is_air())
 }
 
-/// Whether bone meal does anything to `plant`; None for a block that is no plant of the mod.
-/// A sapling takes none, as in the original.
 pub fn takes_bonemeal(plant: &Near, below: &Near, above: &Near) -> Option<bool> {
     if plant.block == RUBBER_SAPLING_ID {
         return Some(false);
@@ -159,37 +137,31 @@ pub fn takes_bonemeal(plant: &Near, below: &Near, above: &Near) -> Option<bool> 
     ))
 }
 
-/// Hitbox height of a flax stage (`BlockCustomCrops#a`): `min(1, 0.1 + 0.25 * meta)`.
 pub fn flax_height(meta: u8) -> f32 {
     (0.1 + 0.25 * meta as f32).min(1.0)
 }
 
-/// Vanilla's `randomTickSpeed` unless a world says otherwise.
 pub const RANDOM_TICK_SPEED: i32 = 3;
 
-/// The random numbers of the plant at `pos` at `time`, when it is one the game picks: `speed`
-/// (`randomTickSpeed`) of a section's 4096 blocks a tick.
 pub fn random_tick(time: i64, pos: [i32; 3], speed: i32) -> Option<crate::XorShift64> {
     let seed = (time as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
         ^ (pos[0] as u64).wrapping_mul(0x9E37_79B9)
         ^ (pos[2] as u64).wrapping_mul(0x85EB_CA6B)
         ^ ((pos[1] as u64) << 40);
     let mut rng = crate::XorShift64::new(seed | 1);
-    // The first numbers of near seeds are alike.
+
     rng.next_u64();
     rng.next_u64();
     (((rng.next_u64() >> 20) % 4096) < speed.max(0) as u64).then_some(rng)
 }
 
-/// Result of a flax random tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FlaxGrowth {
     pub new_meta: u8,
-    /// Place the upper half (meta 5) above when the lower half reaches 4.
+
     pub place_upper: bool,
 }
 
-/// `BlockCustomCrops#a` random tick. `roll_30` is `random.nextInt(30)`.
 pub fn flax_tick(
     meta: u8,
     light_above: u8,
@@ -210,7 +182,6 @@ pub fn flax_tick(
     })
 }
 
-/// Bonemeal on flax (`fertilize`): jumps straight to the ripe pair.
 pub fn flax_fertilize(
     meta: u8,
     light_above: u8,
@@ -224,8 +195,6 @@ pub fn flax_fertilize(
         && above_air
 }
 
-/// Drops of a broken flax block (`getBlockDropped`). `rng(n)` returns `0..n`.
-/// Returns `(string_count, seed_count)`.
 pub fn flax_drops(meta: u8, fortune: u32, rng: &mut dyn FnMut(u32) -> u32) -> (u32, u32) {
     let mut strings = 0;
     if meta == FLAX_RIPE_LOWER || meta == FLAX_UPPER {
@@ -244,7 +213,6 @@ pub fn flax_drops(meta: u8, fortune: u32, rng: &mut dyn FnMut(u32) -> u32) -> (u
     (strings, seeds)
 }
 
-/// Flax seeds are used on top of tilled farmland (face 1) with two air blocks above.
 pub fn seeds_can_plant(
     face: u8,
     target_is_farmland: bool,
@@ -255,22 +223,17 @@ pub fn seeds_can_plant(
     face == 1 && target_is_farmland && air1 && air2 && farmland_meta != 0
 }
 
-/// Leaf drop (`quantityDropped`): a sapling with `roll_20 == 0`.
 pub fn leaf_sapling_drop(roll_20: u32) -> u32 {
     u32::from(roll_20 == 0)
 }
 
-/// Leaf meta bit that flags a leaf for decay checking.
 pub const LEAF_DECAY_FLAG: u8 = 8;
 pub const LEAF_PERSIST_MASK: u8 = 4;
 
-/// Whether a leaf block should run the decay search on a random tick.
 pub fn leaf_needs_decay_check(meta: u8) -> bool {
     meta & LEAF_DECAY_FLAG != 0 && meta & LEAF_PERSIST_MASK == 0
 }
 
-/// Breadth-first log search for leaf decay. `is_log(dx,dy,dz)` and `is_leaf(dx,dy,dz)` take
-/// offsets from the checked leaf. Returns true if a log is reachable (leaf survives).
 pub fn leaf_connected_to_log(
     is_log: &dyn Fn(i32, i32, i32) -> bool,
     is_leaf: &dyn Fn(i32, i32, i32) -> bool,
@@ -307,18 +270,14 @@ pub fn leaf_connected_to_log(
     false
 }
 
-/// Tree height: `random.nextInt(6) + 25`.
 pub fn tree_height(roll_6: u32) -> i32 {
     roll_6 as i32 + 25
 }
 
-/// Whether a rubber tree fits: the 3x3 footprint must sit on grass/dirt and the
-/// column is clear (air, leaves, snow layer, vanilla leaves/log). `max_y` is the world height.
 pub fn tree_can_grow(y: i32, height: i32, max_y: i32) -> bool {
     y >= 1 && y + height + 2 <= max_y
 }
 
-/// Radius of the clear check at height `dy` above the base: 1 for the first four layers, then 5.
 pub fn tree_clear_radius(dy: i32) -> i32 {
     if dy > 3 {
         5
@@ -327,10 +286,8 @@ pub fn tree_clear_radius(dy: i32) -> i32 {
     }
 }
 
-/// Trunk is a 3x3 of rubber logs (meta 1) for the bottom 7 layers (`y = 0..=6`).
 pub const TRUNK_LAYERS: i32 = 7;
 
-/// Jungle surface count for the biome: rubber trees only in Jungle / JungleHills.
 pub fn rubber_trees_for_biome(biome: &str) -> u32 {
     match biome {
         "jungle" | "jungle_hills" | "minecraft:jungle" | "minecraft:jungle_hills" => {
@@ -340,8 +297,6 @@ pub fn rubber_trees_for_biome(biome: &str) -> u32 {
     }
 }
 
-/// Indigo flower patch attempts per chunk by biome (`GenerateSurface`):
-/// plains / forest / forest hills 1, swamp 4.
 pub fn indigo_patches_for_biome(biome: &str) -> u32 {
     match biome.trim_start_matches("minecraft:") {
         "plains" | "forest" | "forest_hills" | "wooded_hills" => 1,
@@ -457,7 +412,7 @@ mod tests {
         assert_eq!(leaf_sapling_drop(7), 0);
         assert!(leaf_needs_decay_check(8));
         assert!(!leaf_needs_decay_check(12));
-        // a log 3 leaf-steps away is within range; 6 is not
+
         let log_at = |n: i32| move |x: i32, y: i32, z: i32| y == 0 && z == 0 && x == n;
         let leaf = |x: i32, y: i32, z: i32| y == 0 && z == 0 && (0..8).contains(&x);
         assert!(leaf_connected_to_log(&log_at(4), &leaf));

@@ -1,20 +1,3 @@
-//! Sortron (`rustpower_2:sortron`): port of `TileSortron`.
-//!
-//! Features:
-//! - Redbus memory-mapped I/O peripheral for 6502 Forth control (`rbaddr`, `rbRead`, `rbWrite`).
-//! - 14 MMIO registers:
-//!   - 0: Command (0=idle/done, 1=query inv size, 2=query slot, 3=extract, 4=route tube item, 255=error).
-//!   - 1: Item quantity (`itemQty`).
-//!   - 2..3: Slot index (16-bit `itemSlot`).
-//!   - 4..7: Item type hash (32-bit `itemType`).
-//!   - 8..9: Item damage (`itemDamage`).
-//!   - 10..11: Item max damage (`itemDamageMax`).
-//!   - 12: Outgoing color tag (`itemColor`, 0..=16).
-//!   - 13: Incoming filter color (`itemInColor`, 0..=16).
-//! - Blutricity consumption: requires minimum 60V, draws 50 W-t per item.
-//! - Sided pneumatic tube routing: input on front face, output on rear face.
-//! - Chunk reload persistence for all registers, buffer, and Blutricity state.
-
 use crate::core::foundation::{Packet211TileDesc, PacketError};
 use crate::core::machine_lib::{ItemCatalog, Slots};
 use crate::machine::base::{
@@ -26,24 +9,22 @@ use rekkit_core::side::Direction;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// Block ID in `rustpower_2`.
 pub const SORTRON_BLOCK_ID: &str = "rustpower_2:sortron";
-/// Tile entity name in `GameRegistry`.
+
 pub const SORTRON_TE_NAME: &str = "RPSortron";
-/// Metadata on `BlockMachine2`.
+
 pub const SORTRON_METADATA: u8 = 0;
-/// Extended ID index.
+
 pub const SORTRON_EXTENDED_ID: u8 = 0;
-/// Default Redbus peripheral address.
+
 pub const DEFAULT_RBADDR: u8 = 4;
-/// Minimum operating voltage in Volts.
+
 pub const SORTRON_MIN_VOLTAGE: f64 = 60.0;
-/// Power drawn per extracted/routed item (W-t / Blutricity units).
+
 pub const SORTRON_POWER_PER_ITEM: u32 = 50;
-/// Input tube entry state.
+
 pub const TUBE_STATE_ENTER: i32 = 1;
 
-/// Convert color index (0..=16) to optional `DyeColor`.
 pub fn color_to_tag(c: u8) -> Option<DyeColor> {
     if c > 0 && c <= 16 {
         Some(DyeColor::from_u8(c - 1))
@@ -52,7 +33,6 @@ pub fn color_to_tag(c: u8) -> Option<DyeColor> {
     }
 }
 
-/// Convert optional `DyeColor` to color index (0..=16).
 pub fn tag_to_color(tag: Option<DyeColor>) -> u8 {
     match tag {
         Some(d) => (d as u8) + 1,
@@ -60,7 +40,6 @@ pub fn tag_to_color(tag: Option<DyeColor>) -> u8 {
     }
 }
 
-/// Calculate 32-bit item hash mirroring Java `TileSortron.hashItem`.
 pub fn hash_item(item: &ItemStack) -> i32 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     std::hash::Hash::hash(&item.item_id, &mut h);
@@ -71,7 +50,6 @@ pub fn hash_item(item: &ItemStack) -> i32 {
     val
 }
 
-/// `TileSortron` state machine and Redbus MMIO interface.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TileSortron {
     pub rotation: Direction,
@@ -99,7 +77,7 @@ impl Default for TileSortron {
 }
 
 impl TileSortron {
-    /// Create a new Sortron facing `rotation`.
+
     pub fn new(rotation: Direction) -> Self {
         Self {
             rotation,
@@ -121,22 +99,18 @@ impl TileSortron {
         }
     }
 
-    /// Front face pointing to connected inventory or tube entrance (`Rotation ^ 1`).
     pub fn input_side(&self) -> Direction {
         self.rotation.opposite()
     }
 
-    /// Rear face where pneumatic tube connects (`Rotation`).
     pub fn output_side(&self) -> Direction {
         self.rotation
     }
 
-    /// Tubes connect on both front and rear faces.
     pub fn can_connect_tube(&self, side: Direction) -> bool {
         side == self.rotation || side == self.input_side()
     }
 
-    /// Draw power if voltage is above threshold.
     pub fn draw_power(&mut self, amount: u32) -> bool {
         if self.voltage < SORTRON_MIN_VOLTAGE {
             return false;
@@ -144,10 +118,6 @@ impl TileSortron {
         self.power_drawn += amount as f64;
         true
     }
-
-    // ========================================================================
-    // Redbus Memory-Mapped I/O Peripheral Interface
-    // ========================================================================
 
     pub fn rb_get_addr(&self) -> u8 {
         self.rbaddr
@@ -157,7 +127,6 @@ impl TileSortron {
         self.rbaddr = addr;
     }
 
-    /// Read an 8-bit Redbus register `0..14`.
     pub fn rb_read(&self, reg: u8) -> u8 {
         match reg {
             0 => self.command,
@@ -178,7 +147,6 @@ impl TileSortron {
         }
     }
 
-    /// Write an 8-bit Redbus register `0..14`.
     pub fn rb_write(&mut self, reg: u8, data: u8) {
         match reg {
             0 => {
@@ -202,7 +170,6 @@ impl TileSortron {
         }
     }
 
-    /// Process active command against connected inventory.
     pub fn process_command(&mut self, connected_inv: Option<&mut Slots>, cat: &dyn ItemCatalog) {
         if self.voltage < SORTRON_MIN_VOLTAGE {
             self.cmd_delay = 20;
@@ -211,7 +178,7 @@ impl TileSortron {
 
         match self.command {
             0 => {}
-            // Command 1: Query inventory slot count
+
             1 => {
                 if let Some(inv) = connected_inv {
                     self.item_slot = inv.len() as u16;
@@ -220,7 +187,7 @@ impl TileSortron {
                     self.command = 255;
                 }
             }
-            // Command 2: Query slot contents
+
             2 => {
                 let slot = self.item_slot as usize;
                 if let Some(inv) = connected_inv {
@@ -243,7 +210,7 @@ impl TileSortron {
                     self.command = 255;
                 }
             }
-            // Command 3: Extract from slot
+
             3 => {
                 let slot = self.item_slot as usize;
                 let qty = self.item_qty;
@@ -275,7 +242,7 @@ impl TileSortron {
                     self.command = 255;
                 }
             }
-            // Command 4: Wait / route tube items
+
             4 => {
                 if self.item_qty == 0 {
                     self.command = 0;
@@ -287,7 +254,6 @@ impl TileSortron {
         }
     }
 
-    /// Handle incoming tube item entering Sortron (`tubeItemEnter`).
     pub fn tube_item_enter(
         &mut self,
         side: Direction,
@@ -295,18 +261,16 @@ impl TileSortron {
         item: ItemStack,
         color: Option<DyeColor>,
     ) -> bool {
-        // Rear bounce re-entry
+
         if side == self.rotation && state == TUBE_STATE_BOUNCE {
             self.buffer.add_bounce(BufferedItem { item, color });
             return true;
         }
 
-        // Must enter from front in ENTER state
         if side != self.input_side() || state != TUBE_STATE_ENTER {
             return false;
         }
 
-        // Only routes when command == 4
         if self.command != 4 {
             return false;
         }
@@ -340,7 +304,6 @@ impl TileSortron {
         true
     }
 
-    /// Serialize state to key-value string map for chunk reload persistence (Level 5 contract).
     pub fn to_nbt(&self) -> HashMap<String, String> {
         let mut map = HashMap::new();
         map.insert("rotation".into(), (self.rotation as u8).to_string());
@@ -358,7 +321,6 @@ impl TileSortron {
         map
     }
 
-    /// Reconstitute state from key-value string map.
     pub fn from_nbt(map: &HashMap<String, String>) -> Self {
         let mut s = Self::new(Direction::North);
         if let Some(r) = map.get("rotation").and_then(|v| v.parse::<u8>().ok()) {
@@ -407,12 +369,10 @@ impl TileSortron {
         s
     }
 
-    /// Encode state into 2-byte packet payload: `[rotation, ps]`.
     pub fn write_to_packet(&self) -> [u8; 2] {
         [self.rotation as u8, self.flags.to_bits()]
     }
 
-    /// Decode state from 2-byte packet payload: `[rotation, ps]`.
     pub fn read_from_packet(&mut self, data: &[u8]) -> Result<(), PacketError> {
         if data.len() < 2 {
             return Err(PacketError::BadVlc);
@@ -430,7 +390,6 @@ impl TileSortron {
         Ok(())
     }
 
-    /// Build Packet 211 Tile Description descriptor.
     pub fn write_tile_packet(&self, x: i32, y: i32, z: i32) -> Packet211TileDesc {
         let payload = self.write_to_packet();
         Packet211TileDesc {
@@ -442,7 +401,6 @@ impl TileSortron {
         }
     }
 
-    /// Apply incoming Packet 211 Tile Description payload.
     pub fn handle_tile_packet(&mut self, pkt: &Packet211TileDesc) -> Result<(), PacketError> {
         if pkt.sub_id != SUBID_TILE_MACHINE {
             return Err(PacketError::BadVlc);
@@ -522,18 +480,15 @@ mod tests {
         let mut s = TileSortron::new(Direction::North);
         assert_eq!(s.rb_get_addr(), DEFAULT_RBADDR);
 
-        // Write and read command
         s.rb_write(0, 2);
         assert_eq!(s.rb_read(0), 2);
 
-        // Write and read itemSlot (16-bit: reg 2 and 3)
         s.rb_write(2, 0x34);
         s.rb_write(3, 0x12);
         assert_eq!(s.item_slot, 0x1234);
         assert_eq!(s.rb_read(2), 0x34);
         assert_eq!(s.rb_read(3), 0x12);
 
-        // Color and quantity
         s.rb_write(1, 15);
         s.rb_write(12, 5);
         assert_eq!(s.rb_read(1), 15);
@@ -550,13 +505,11 @@ mod tests {
             Some(ItemStack::new("minecraft:gold_ingot", 4)),
         ];
 
-        // Command 1: query length
         s.command = 1;
         s.process_command(Some(&mut inv), &cat);
         assert_eq!(s.command, 0);
         assert_eq!(s.item_slot, 2);
 
-        // Command 2: query slot 0
         s.command = 2;
         s.item_slot = 0;
         s.process_command(Some(&mut inv), &cat);
@@ -564,14 +517,13 @@ mod tests {
         assert_eq!(s.item_qty, 8);
         assert_ne!(s.item_type, 0);
 
-        // Command 3: extract 3 items from slot 0, color tag 2
         s.command = 3;
         s.item_slot = 0;
         s.item_qty = 3;
         s.item_color = 2;
         s.process_command(Some(&mut inv), &cat);
         assert_eq!(s.command, 0);
-        assert_eq!(inv[0].as_ref().unwrap().count, 5); // 8 - 3 = 5
+        assert_eq!(inv[0].as_ref().unwrap().count, 5);
         assert_eq!(s.power_drawn, (50 * 3) as f64);
         assert_eq!(s.buffer.size(), 1);
     }
@@ -579,15 +531,15 @@ mod tests {
     #[test]
     fn test_sortron_tube_routing() {
         let mut s = TileSortron::new(Direction::North);
-        s.command = 4; // wait/route
+        s.command = 4;
         s.item_qty = 5;
-        s.item_color = 9; // tag Cyan
+        s.item_color = 9;
         let item = ItemStack::new("minecraft:diamond", 5);
         s.item_type = hash_item(&item);
 
         let routed = s.tube_item_enter(Direction::South, TUBE_STATE_ENTER, item, None);
         assert!(routed);
-        assert_eq!(s.command, 0); // finished routing wanted qty
+        assert_eq!(s.command, 0);
         assert_eq!(s.item_qty, 0);
         assert_eq!(s.power_drawn, (50 * 5) as f64);
     }

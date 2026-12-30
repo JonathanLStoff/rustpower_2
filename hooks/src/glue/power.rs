@@ -1,7 +1,3 @@
-// Blutricity: each machine and wire keeps its conductor (charge, the currents in its links) in its
-// block entity. Every tick it runs the domain's link step against the neighbours below, north and
-// west of it, then does its own work (generate, store, smelt).
-
 use super::bridge;
 use super::world::offset;
 use rp2;
@@ -13,13 +9,10 @@ use rp2::{
 use crate::Entity;
 use crate::Game;
 
-/// The wire of the 10 kV line.
 const HIGH_WIRE: &str = "rustpower_2:wire_blutricity_insulated";
 
-/// The links' currents, down, north and west.
 const LINKS: [&str; 3] = ["link_d", "link_n", "link_w"];
 
-/// The endpoint capacitance of a node's block, spec 2.5.
 fn capacitance(block: &str) -> Option<f64> {
     Some(match block.strip_prefix("rustpower_2:")? {
         "solar_panel" => rp2::blutricity::solar::SOLAR_CAPACITANCE,
@@ -78,26 +71,24 @@ pub(super) fn put_conductor(nbt: &mut mod_api::Compound, c: &BluePowerConductor)
         (LINKS[1], north),
         (LINKS[2], west),
     ] {
-        // The tick only matters while something is on its way: a line at rest is not rewritten.
+
         if key == "settled" && c.moving.abs() < 5e-5 && c.passed < 5e-5 {
             continue;
         }
         let tag = mod_api::Tag::String(format!("{value:.4}").as_str().into());
         let old = nbt.get(&key.into());
-        // What never flowed is not written down.
+
         if old != Some(&tag) && (old.is_some() || value != 0.0 || key == "voltage") {
             nbt.insert(key.into(), tag);
         }
     }
 }
 
-/// The voltage of a machine that is not the one being ticked.
 pub(super) fn volts(e: &rp2::ModBlockEntity) -> f64 {
     let charge = e.nbt.get("charge").and_then(|v| v.parse::<f64>().ok());
     charge.unwrap_or(0.0).max(0.0) / 4.0
 }
 
-/// Draws `power` from the machine at `pos`, if it has the voltage to work.
 pub(super) fn spend(game: &mut Game, pos: [i32; 3], power: f64) {
     game.native_with_mod_block_entity(pos, |e| {
         let mut c = conductor(&e.nbt, 4.0);
@@ -108,8 +99,6 @@ pub(super) fn spend(game: &mut Game, pos: [i32; 3], power: f64) {
     });
 }
 
-/// Which side of the power a block takes through its face `d`: true for the 10 kV one, that of
-/// its own wire. A transformer has the 100 V side in front and the other behind.
 fn side(game: &Game, pos: [i32; 3], block: &str, d: Direction) -> Option<bool> {
     if block == HIGH_WIRE {
         return Some(true);
@@ -124,14 +113,11 @@ fn side(game: &Game, pos: [i32; 3], block: &str, d: Direction) -> Option<bool> {
     (d == super::world::opposite(front)).then_some(true)
 }
 
-/// The node a voltmeter at `pos` reads, and whether that is at 10 kV.
 pub(super) fn metered(game: &Game, pos: [i32; 3]) -> Option<bool> {
     let block = game.native_block(pos);
     capacitance(&block).map(|_| block == HIGH_WIRE)
 }
 
-/// Meters the node at `pos` and works the links it runs, as `iterate`: each block those to its
-/// neighbours below, north and west.
 pub(super) fn exchange(game: &mut Game, pos: [i32; 3], own: &mut BluePowerConductor) {
     let now = game.game_time();
     own.settle(now);
@@ -232,7 +218,6 @@ fn thermopile(
     t.cond
 }
 
-/// Clear blocks, up to 20, from `pos` in one horizontal direction.
 fn turbine(
     game: &mut Game,
     pos: [i32; 3],
@@ -326,7 +311,6 @@ fn furnace(game: &mut Game, pos: [i32; 3], entity: &mut Entity, own: &mut BluePo
     bridge::store(game, &before, &e, entity);
 }
 
-/// The alloy recipes, which also know those of `items` that are another mod's metals.
 fn library(
     game: &Game,
     items: &[Option<ItemStack>],
@@ -359,7 +343,6 @@ fn library(
     lib
 }
 
-/// The blulectric alloy furnace: nine inputs, one output, 1000 W-t a tick.
 fn alloy(game: &mut Game, pos: [i32; 3], entity: &mut Entity, own: &mut BluePowerConductor) {
     if entity.items.len() < 10 {
         return;
@@ -398,7 +381,6 @@ fn alloy(game: &mut Game, pos: [i32; 3], entity: &mut Entity, own: &mut BluePowe
     bridge::store(game, &before, &e, entity);
 }
 
-/// The solid-fuel alloy furnace.
 pub fn alloy_furnace(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     use rp2::machine::alloy_furnace::TileAlloyFurnace;
     if entity.items.len() < 11 {
@@ -414,8 +396,6 @@ pub fn alloy_furnace(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     bridge::store(game, &before, &e, entity);
 }
 
-/// The charging bench stores up to 3000 units and hands each battery or sonic screwdriver in it
-/// up to 25 a tick (`TileChargingBench`).
 fn charge_items(game: &mut Game, entity: &mut Entity, own: &mut BluePowerConductor) {
     let before = bridge::entity(game, entity);
     let mut e = before.clone();
@@ -428,7 +408,7 @@ fn charge_items(game: &mut Game, entity: &mut Entity, own: &mut BluePowerConduct
     }
     for s in e.items.iter_mut().flatten() {
         if stored > 0 && rp2::is_chargeable(&s.item_id) && s.damage > 1 {
-            // Damage is discharge: a full item keeps 1.
+
             let n = i32::from(s.damage - 1).min(stored).min(25);
             s.damage -= n as u16;
             stored -= n;
@@ -438,17 +418,14 @@ fn charge_items(game: &mut Game, entity: &mut Entity, own: &mut BluePowerConduct
     bridge::store(game, &before, &e, entity);
 }
 
-/// `TileChargingBench.getMaxStorage`.
 const BENCH_STORAGE: i32 = 3000;
 
-/// The blulectric engine winds its flywheel while powered by redstone, and each stroke pushes MJ
-/// into the machine it faces (`TileBlueEngine.updateEntity`).
 fn engine(game: &mut Game, pos: [i32; 3], entity: &mut Entity, own: &mut BluePowerConductor) {
     use rp2::compat::engine::TileBlueEngine;
     let before = bridge::entity(game, entity);
     let mut e = before.clone();
     let mut t = TileBlueEngine::from_nbt(&e.nbt);
-    // It drives what its block faces; `Rotation` is the side it stands on.
+
     t.rotation = super::world::facing(game, pos).opposite();
     t.conductor = own.clone();
     t.flags.powered = super::world::powered(game, pos);
@@ -479,7 +456,6 @@ fn engine(game: &mut Game, pos: [i32; 3], entity: &mut Entity, own: &mut BluePow
     super::pipes::engine(game, pos, entity, t.flags.charged, stroke);
 }
 
-/// The pump: while powered, each stroke moves what is at its intake to its outlet.
 fn pump(game: &mut Game, pos: [i32; 3], entity: &mut Entity, own: &mut BluePowerConductor) {
     use rp2::fluid::pump::TilePump;
     let mut t = TilePump::new(0);

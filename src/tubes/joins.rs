@@ -1,9 +1,5 @@
-//! Which sides of a tube join what is beside it, and who may pass whom: `TubeLib.isConSide`,
-//! `TubeLib.isCompatible` and the paint of `TileTube`.
-
 use crate::Direction;
 
-/// The paints in the original's order; a tube keeps 1 + the index, 0 unpainted.
 pub const PAINTS: [&str; 16] = [
     "white",
     "orange",
@@ -23,12 +19,10 @@ pub const PAINTS: [&str; 16] = [
     "black",
 ];
 
-/// The connection class of anything that takes items but is no tube.
 pub const PLAIN: u8 = 0;
 const ACCELERATOR: u8 = 17;
 const MAGTUBE: u8 = 18;
 
-/// A tube's paint number from its `paint` state.
 pub fn paint_number(name: &str) -> u8 {
     let at = PAINTS.iter().position(|p| *p == name);
     at.map_or(0, |i| i as u8 + 1)
@@ -45,7 +39,6 @@ fn is_tube(name: &str) -> bool {
     )
 }
 
-/// `getTubeConClass`: of a tube or an accelerator, None for anything else.
 pub fn class(block: &str, paint: u8) -> Option<u8> {
     match block.strip_prefix("rustpower_2:")? {
         "accelerator" => Some(ACCELERATOR),
@@ -55,8 +48,6 @@ pub fn class(block: &str, paint: u8) -> Option<u8> {
     }
 }
 
-/// `TubeLib.isCompatible`: unpainted joins painted, the same paint joins itself, and an
-/// accelerator is the only way between common tubes and magtubes.
 pub fn compatible(a: u8, b: u8) -> bool {
     let (a, b) = (a.min(b), a.max(b));
     a == b
@@ -69,8 +60,6 @@ pub fn compatible(a: u8, b: u8) -> bool {
         }
 }
 
-/// Whether a tube of class `mine` joins the mod's block `other` on that block's `side`, where
-/// `state` reads its properties. None for a block that is not the mod's.
 pub fn joins(
     mine: u8,
     other: &str,
@@ -102,7 +91,6 @@ pub fn joins(
     Some(open && compatible(mine, theirs.unwrap_or(PLAIN)))
 }
 
-/// The arm an accelerator shows towards `other`, at whose side `side` it is (`TileAccel.recache`).
 pub fn arm(
     other: &str,
     side: Direction,
@@ -117,12 +105,10 @@ pub fn arm(
     }
 }
 
-/// `TileTube.tubeItemCanEnter`: a tagged item only enters unpainted tubes and its own colour's.
 pub fn lets_in(paint: u8, item: u8) -> bool {
     paint == 0 || item == 0 || paint == item
 }
 
-/// A direction as block states spell it.
 pub fn named(d: Direction) -> &'static str {
     match d {
         Direction::Down => "down",
@@ -175,7 +161,7 @@ mod tests {
         assert_eq!(join(0, tube, side, &[("paint", "red")]), Some(true));
         assert_eq!(join(red, tube, side, &[("paint", "red")]), Some(true));
         assert_eq!(join(blue, tube, side, &[("paint", "red")]), Some(false));
-        // A painted tube still serves machines.
+
         assert_eq!(join(red, "rustpower_2:buffer", side, &[]), Some(true));
         assert!(lets_in(0, red) && lets_in(red, 0) && lets_in(red, red));
         assert!(!lets_in(red, blue));

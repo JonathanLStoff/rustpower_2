@@ -1,25 +1,14 @@
-//! Seed Bag (`rustpower_2:seed_bag`): port of `ItemSeedBag` and `ContainerSeedBag`.
-//!
-//! Features:
-//! - 9-slot inventory holding up to 576 seeds (64 per slot).
-//! - Durability bar tracks remaining seeds ($576 - \text{total}$).
-//! - Outward spiral planting algorithm (`SpiralSearch`) covering up to a 5x5 farmland area.
-//! - Automated vacuum pickup of matching seeds from player inventory.
-//! - NBT persistence for all 9 internal slots.
-
 use crate::ItemStack;
 use std::collections::HashMap;
 
-/// Canonical item ID for the Seed Bag.
 pub const SEED_BAG_ID: &str = "rustpower_2:seed_bag";
-/// Total slots in the seed bag inventory (3x3 grid).
+
 pub const SEED_BAG_SLOTS: usize = 9;
-/// Maximum seed capacity (9 slots * 64 max stack).
+
 pub const SEED_BAG_MAX_CAPACITY: u32 = 576;
-/// Maximum radius of the spiral search (2 -> 5x5 block area).
+
 pub const SPIRAL_SEARCH_RADIUS: i32 = 2;
 
-/// Outward rectangular spiral search algorithm from RustPower 2 (`SpiralSearch`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpiralSearch {
     pub cx: i32,
@@ -52,7 +41,6 @@ impl SpiralSearch {
         }
     }
 
-    /// Advance one step in the spiral. Returns the current `(x, y, z)` coordinate.
     pub fn step(&mut self) -> Option<(i32, i32, i32)> {
         let current = (self.x, self.y, self.z);
         if (self.x - self.cx).abs() > self.max_radius || (self.z - self.cz).abs() > self.max_radius
@@ -66,7 +54,7 @@ impl SpiralSearch {
 
         if self.step_count >= self.leg_length {
             self.step_count = 0;
-            // North, west, south, east.
+
             let old_dx = self.dx;
             self.dx = self.dz;
             self.dz = -old_dx;
@@ -80,7 +68,6 @@ impl SpiralSearch {
     }
 }
 
-/// The crop a seed grows into, and the soil it wants.
 pub fn crop(seed: &str) -> Option<(&'static str, &'static str)> {
     let farmland = "minecraft:farmland";
     Some(match seed {
@@ -97,7 +84,6 @@ pub fn crop(seed: &str) -> Option<(&'static str, &'static str)> {
     })
 }
 
-/// 9-slot Seed Bag state machine.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SeedBagInventory {
     pub slots: [Option<ItemStack>; SEED_BAG_SLOTS],
@@ -116,18 +102,14 @@ impl SeedBagInventory {
         }
     }
 
-    /// Total count of all seeds stored across all 9 slots.
     pub fn total_seeds(&self) -> u32 {
         self.slots.iter().flatten().map(|s| s.count).sum()
     }
 
-    /// Item damage value (0 is full 576 seeds, 576 is completely empty).
     pub fn damage(&self) -> u16 {
         (SEED_BAG_MAX_CAPACITY.saturating_sub(self.total_seeds())).min(576) as u16
     }
 
-    /// The bag item's wear bar (`InventorySeedBag.packInventory`): none on an empty bag, and
-    /// shorter the fewer seeds are left.
     pub fn wear(&self) -> u16 {
         match self.total_seeds() {
             0 => 0,
@@ -135,7 +117,6 @@ impl SeedBagInventory {
         }
     }
 
-    /// Returns the primary seed type held in the bag.
     pub fn primary_seed_type(&self) -> Option<&str> {
         self.slots
             .iter()
@@ -144,7 +125,6 @@ impl SeedBagInventory {
             .map(|s| s.item_id.as_str())
     }
 
-    /// Pulls and decrements a single seed from the first available slot.
     pub fn take_one_seed(&mut self) -> Option<ItemStack> {
         for slot in &mut self.slots {
             if let Some(stack) = slot {
@@ -162,7 +142,6 @@ impl SeedBagInventory {
         None
     }
 
-    /// Checks if a seed item can be accepted into this bag.
     pub fn can_add(&self, item: &ItemStack) -> bool {
         if let Some(primary) = self.primary_seed_type() {
             if item.item_id != primary {
@@ -176,8 +155,6 @@ impl SeedBagInventory {
         })
     }
 
-    /// Seeds picked up from the ground (`WorldEvents.onPickupItem`): a bag that has some of them
-    /// already takes them, if all fit.
     pub fn picks_up(&mut self, item: &ItemStack) -> bool {
         let known = crop(&item.item_id).is_some() && self.primary_seed_type().is_some();
         if !known || item.count == 0 || !self.can_add(item) {
@@ -191,13 +168,11 @@ impl SeedBagInventory {
         whole
     }
 
-    /// Inserts seed items into the bag. Returns any excess items.
     pub fn add_seeds(&mut self, mut item: ItemStack) -> Option<ItemStack> {
         if !self.can_add(&item) {
             return Some(item);
         }
 
-        // 1. Stack into existing slots
         for s in self.slots.iter_mut().flatten() {
             if s.item_id == item.item_id && s.count < 64 {
                 let available = 64 - s.count;
@@ -210,7 +185,6 @@ impl SeedBagInventory {
             }
         }
 
-        // 2. Insert into empty slots
         for slot in &mut self.slots {
             if slot.is_none() {
                 let to_place = 64.min(item.count);
@@ -231,8 +205,6 @@ impl SeedBagInventory {
         }
     }
 
-    /// Plants outward from the block at `center` (`ItemSeedBag`). The block itself has to take a
-    /// seed; past the first one, blocks that don't are skipped. Returns where the crops go.
     pub fn spiral_plant(
         &mut self,
         center: (i32, i32, i32),
@@ -258,7 +230,6 @@ impl SeedBagInventory {
         planted
     }
 
-    /// Restores 9-slot inventory from NBT string map.
     pub fn from_nbt(nbt: &HashMap<String, String>) -> Self {
         let mut bag = Self::new();
         for (i, slot) in bag.slots.iter_mut().enumerate() {
@@ -275,7 +246,6 @@ impl SeedBagInventory {
         bag
     }
 
-    /// Everything to write on the bag item, emptied slots included.
     pub fn entries(&self) -> HashMap<String, String> {
         let mut out: HashMap<String, String> = (0..SEED_BAG_SLOTS)
             .map(|i| (format!("slot_{i}_count"), "0".to_string()))
@@ -289,7 +259,6 @@ impl SeedBagInventory {
         out
     }
 
-    /// Serializes 9-slot inventory into NBT string map.
     pub fn to_nbt(&self, nbt: &mut HashMap<String, String>) {
         for (i, slot) in self.slots.iter().enumerate() {
             if let Some(stack) = slot {
@@ -314,7 +283,7 @@ mod tests {
         while let Some(pt) = spiral.step() {
             visited.push(pt);
         }
-        // 5x5 = 25 blocks visited
+
         assert_eq!(visited.len(), 25);
         assert_eq!(visited[0], (0, 64, 0));
     }
@@ -338,13 +307,11 @@ mod tests {
         assert_eq!(bag.total_seeds(), 0);
         assert_eq!(bag.damage(), 576);
 
-        // Add 64 flax seeds
         let rem = bag.add_seeds(ItemStack::new("rustpower_2:flax_seeds", 64));
         assert!(rem.is_none());
         assert_eq!(bag.total_seeds(), 64);
         assert_eq!(bag.damage(), 512);
 
-        // Cannot add different seed type when non-empty
         let rejected = bag.add_seeds(ItemStack::new("minecraft:wheat_seeds", 10));
         assert!(rejected.is_some());
         assert_eq!(bag.total_seeds(), 64);
@@ -366,7 +333,7 @@ mod tests {
     fn planting_starts_on_the_clicked_block_and_goes_north_first() {
         let mut bag = SeedBagInventory::new();
         bag.add_seeds(ItemStack::new("minecraft:wheat_seeds", 30));
-        // Clicked beside the field: nothing.
+
         assert!(bag.spiral_plant((0, 64, 0), |x, _, _| x != 0).is_empty());
         assert_eq!(bag.total_seeds(), 30);
         let planted = bag.spiral_plant((0, 64, 0), |_, _, _| true);
@@ -386,7 +353,7 @@ mod tests {
 
         let mut on_item = bag.entries();
         assert_eq!(SeedBagInventory::from_nbt(&on_item).total_seeds(), 100);
-        // Written over a fuller bag, an emptied slot is empty.
+
         on_item.extend(SeedBagInventory::new().entries());
         assert_eq!(SeedBagInventory::from_nbt(&on_item).total_seeds(), 0);
 

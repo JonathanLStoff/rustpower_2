@@ -1,4 +1,3 @@
-//! RustPower 2 machines modules.
 pub mod manager;
 pub mod regulator;
 pub mod relay;
@@ -12,8 +11,6 @@ use crate::machine::tube_flow;
 use crate::ItemStack;
 use std::collections::HashMap;
 
-/// Takes what a machine has in hand out of its saved state, to drop when it is broken
-/// (`TubeBuffer.onRemove`).
 pub fn take_buffered(nbt: &mut HashMap<String, String>) -> Vec<ItemStack> {
     let one = nbt.remove("buffer").map(|v| serde_json::from_str(&v));
     let mut out = match one {
@@ -27,7 +24,7 @@ pub fn take_buffered(nbt: &mut HashMap<String, String>) -> Vec<ItemStack> {
         out.extend(sorter::TileSorter::from_nbt(nbt).take_all_for_drop());
         nbt.remove("buffers");
     }
-    // And what is under way in a tube (`TubeFlow.onRemove`).
+
     if let Some(load) = nbt.get("tube").and_then(|v| tube_flow::Load::read(v)) {
         out.extend(load.contents.into_iter().map(|ti| ti.item));
         nbt.remove("tube");

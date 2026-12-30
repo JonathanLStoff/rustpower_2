@@ -1,49 +1,34 @@
-//! Thermopile (`rustpower_2:thermopile`): port of `TileThermopile`.
-//!
-//! Features:
-//! - Generates Blutricity from temperature gradients between adjacent blocks.
-//! - Scans 6 adjacent faces every 20 ticks.
-//! - Generation rate: $I = 0.005\text{ A} \times \min(T_{\text{hot}}, T_{\text{cold}})$.
-//! - Nominal cutoff voltage at 100.0V.
-//! - Thermal interaction hazards:
-//!   - If $T_{\text{hot}} \ge 100$ and $T_{\text{cold}} \ge 200$, adjacent lava cools into stone/cobble.
-//!   - If $T_{\text{hot}} \ge 100$, adjacent ice, snow and water may melt.
-//! - Conductor dynamics with `inv_cap = 4` ($C = 0.25\text{ F}$).
-//! - Chunk reload persistence for conductor state, tick counter, and temperatures.
-
 use crate::BluePowerConductor;
 use crate::{BLUTRICITY_CONDUCTOR_RESISTANCE, BLUTRICITY_NOMINAL_VOLTAGE};
 use std::collections::HashMap;
 
-/// Block ID in `rustpower_2`.
 pub const THERMOPILE_BLOCK_ID: &str = "rustpower_2:thermopile";
-/// Tile entity name in `GameRegistry`.
+
 pub const THERMOPILE_TE_NAME: &str = "RPThermopile";
-/// Metadata index in `BlockMachine`.
+
 pub const THERMOPILE_METADATA: u8 = 11;
-/// Nominal cutoff voltage in Volts (100V).
+
 pub const THERMOPILE_NOMINAL_VOLTAGE: f64 = BLUTRICITY_NOMINAL_VOLTAGE;
-/// Current multiplier per degree of thermal gradient ($0.005\text{ A}$).
+
 pub const THERMOPILE_GEN_RATE: f64 = 0.005;
-/// Scan interval in ticks (20 ticks = 1 second).
+
 pub const THERMOPILE_SCAN_INTERVAL: u32 = 20;
-/// A block beside a hot thermopile changes once in this many rescans.
+
 pub const WEATHER_CHANCE: u32 = 300;
-/// Capacitance in Farads (`getInvCap` 4: $C = 0.25\text{ F}$).
+
 pub const THERMOPILE_CAPACITANCE: f64 = 0.25;
 
-/// State machine for `TileThermopile`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TileThermopile {
-    /// RLC Blutricity conductor.
+
     pub cond: BluePowerConductor,
-    /// Tick counter tracking the 20-tick rescan cycle.
+
     pub ticks: u32,
-    /// Cumulative heat score from hot neighbors ($T_{\text{hot}}$).
+
     pub t_hot: i32,
-    /// Cumulative cold score from cold neighbors ($T_{\text{cold}}$).
+
     pub t_cold: i32,
-    /// Connection mask for adjacent conductors.
+
     pub con_mask: i32,
 }
 
@@ -54,7 +39,7 @@ impl Default for TileThermopile {
 }
 
 impl TileThermopile {
-    /// Creates a new `TileThermopile` instance with $C = 0.25\text{ F}$.
+
     pub fn new() -> Self {
         Self {
             cond: BluePowerConductor::new(THERMOPILE_CAPACITANCE),
@@ -65,22 +50,10 @@ impl TileThermopile {
         }
     }
 
-    /// Returns the current voltage across the thermopile capacitor.
     pub fn voltage(&self) -> f64 {
         self.cond.voltage
     }
 
-    /// Evaluates the thermal contribution `(hot, cold)` of a single block type.
-    ///
-    /// Following `TileThermopile.updateTemps` in RustPower 2:
-    /// - Air: +1 Nether, -1 Overworld (cold +1)
-    /// - Ice, Snow Block: cold +100
-    /// - Snow layer: cold +50
-    /// - Torch: hot +5
-    /// - Fire: hot +25
-    /// - Jack o'lantern: hot +3
-    /// - Water / Flowing Water: cold +25
-    /// - Lava / Flowing Lava: hot +100
     pub fn block_heat(block_id: &str, is_nether: bool) -> (i32, i32) {
         let id = block_id.strip_prefix("minecraft:").unwrap_or(block_id);
         match id {
@@ -102,7 +75,6 @@ impl TileThermopile {
         }
     }
 
-    /// Computes total `(t_hot, t_cold)` across 6 adjacent neighbor faces.
     pub fn scan(neighbors: &[&str; 6], is_nether: bool) -> (i32, i32) {
         neighbors.iter().fold((0, 0), |(hot_acc, cold_acc), id| {
             let (h, c) = Self::block_heat(id, is_nether);
@@ -110,19 +82,14 @@ impl TileThermopile {
         })
     }
 
-    /// Whether thermal conditions permit adjacent lava to cool into stone ($T_{\text{hot}} \ge 100 \land T_{\text{cold}} \ge 200$).
     pub fn lava_cools(&self) -> bool {
         self.t_hot >= 100 && self.t_cold >= 200
     }
 
-    /// Whether thermal conditions permit melting adjacent ice, snow or water ($T_{\text{hot}} \ge 100$).
     pub fn melts_neighbors(&self) -> bool {
         self.t_hot >= 100
     }
 
-    /// What a rescan does to the blocks around while it runs hot: their index in `around` and what
-    /// each becomes. Lava sets, one block at a time (`source`: a still block, and obsidian), and
-    /// ice and snow melt. `one_in(n)` is true once in `n` times.
     pub fn weathers(
         &self,
         around: &[(&str, bool); 6],
@@ -161,17 +128,10 @@ impl TileThermopile {
         out
     }
 
-    /// Returns true if the next tick will trigger a neighbor rescan.
     pub fn will_rescan(&self) -> bool {
         self.cond.voltage <= THERMOPILE_NOMINAL_VOLTAGE && self.ticks + 1 > THERMOPILE_SCAN_INTERVAL
     }
 
-    /// Advances one game tick.
-    ///
-    /// When voltage $\le 100\text{V}$, the internal counter advances.
-    /// Every 20 ticks, `scan()` is invoked to update $T_{\text{hot}}$ and $T_{\text{cold}}$.
-    /// Generates $0.005\text{ A} \times \min(T_{\text{hot}}, T_{\text{cold}})$ current into the conductor.
-    /// Returns `(current_generated, did_rescan)`.
     pub fn tick(&mut self, scan: impl FnOnce() -> (i32, i32)) -> (f64, bool) {
         if self.cond.voltage > THERMOPILE_NOMINAL_VOLTAGE {
             return (0.0, false);
@@ -193,12 +153,10 @@ impl TileThermopile {
         (gen, rescanned)
     }
 
-    /// Equalizes charge and steps RLC iteration against an adjacent conductor.
     pub fn conduct(&mut self, other: &mut BluePowerConductor) -> f64 {
         self.cond.step_iterate(other)
     }
 
-    /// Deserializes state from NBT string map for chunk reload.
     pub fn from_nbt(nbt: &HashMap<String, String>) -> Self {
         let mut thermo = Self::new();
         let get = |k: &str| nbt.get(k).and_then(|v| v.parse::<f64>().ok());
@@ -224,7 +182,6 @@ impl TileThermopile {
         thermo
     }
 
-    /// Serializes state into NBT string map for chunk reload persistence.
     pub fn to_nbt(&self, nbt: &mut HashMap<String, String>) {
         nbt.insert("charge".into(), self.cond.charge.to_string());
         nbt.insert("current".into(), self.cond.current.to_string());
@@ -246,7 +203,6 @@ mod tests {
         let mut therm = TileThermopile::new();
         assert_eq!(therm.voltage(), 0.0);
 
-        // Surrounding: 1 lava (+100) and 1 water (+25 cold), rest air
         let neighbors = [
             "minecraft:lava",
             "minecraft:water",
@@ -257,10 +213,9 @@ mod tests {
         ];
         let (hot, cold) = TileThermopile::scan(&neighbors, false);
         assert_eq!(hot, 100);
-        // cold: 25 (water) + 4 (air * 4) = 29
+
         assert_eq!(cold, 29);
 
-        // Advance 21 ticks to trigger initial scan
         for _ in 0..20 {
             therm.tick(|| (hot, cold));
         }
@@ -268,7 +223,7 @@ mod tests {
         assert!(rescanned);
         assert_eq!(therm.t_hot, 100);
         assert_eq!(therm.t_cold, 29);
-        // Generation: 0.005 * min(100, 29) = 0.005 * 29 = 0.145A
+
         assert!((gen - 0.145).abs() < 1e-6);
         assert!(therm.voltage() > 0.0);
     }
@@ -285,13 +240,13 @@ mod tests {
             "minecraft:air",
         ];
         let (hot, cold) = TileThermopile::scan(&neighbors, false);
-        // hot: 200, cold: 202
+
         assert_eq!(hot, 200);
         assert_eq!(cold, 202);
 
         therm.ticks = 20;
         let (gen, _) = therm.tick(|| (hot, cold));
-        // min = 200, gen = 0.005 * 200 = 1.0A
+
         assert_eq!(gen, 1.0);
     }
 
@@ -305,7 +260,7 @@ mod tests {
         let (gen, rescanned) = therm.tick(|| (100, 100));
         assert_eq!(gen, 0.0);
         assert!(!rescanned);
-        assert_eq!(therm.ticks, 0); // ticks do not advance when V > 100V
+        assert_eq!(therm.ticks, 0);
     }
 
     #[test]
@@ -359,7 +314,7 @@ mod tests {
         t.t_cold = 200;
         let both = [(0, "rustpower_2:basalt"), (2, "minecraft:water")];
         assert_eq!(t.weathers(&around, false, |_| true), both);
-        // The second lava is a source, and the snow is next after the ice is spared.
+
         let mut rolls = [false, true, true, true, false, true].into_iter();
         let late = t.weathers(&around, false, |_| rolls.next().unwrap());
         assert_eq!(late, [(1, "minecraft:obsidian"), (3, "minecraft:air")]);
@@ -369,7 +324,7 @@ mod tests {
     #[test]
     fn test_thermopile_conduction() {
         let mut therm = TileThermopile::new();
-        therm.cond.add_charge(40.0); // V = 40 / 4.0 = 10V
+        therm.cond.add_charge(40.0);
 
         let mut wire = BluePowerConductor::new(0.25);
         let flow = therm.conduct(&mut wire);

@@ -1,22 +1,17 @@
-//! Engine-facing decisions for the world hooks (random tick, chunk generation, melee hit,
-//! ribbon placement). Pure: a native hook feeds in what it read and applies what comes back.
-
 use super::{athame, flora, ores};
 use crate::wiring::ribbon::{RibbonCable, RIBBON_ITEM_ID};
 use rekkit_core::side::Direction;
 
-/// What a random tick on a flora block should do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FloraAction {
-    /// Not ours / nothing happens this tick.
+
     None,
-    /// Set the block's meta to `new_meta`; place the flax upper half above when `place_upper`.
+
     SetMeta { new_meta: u8, place_upper: bool },
-    /// Replace the sapling by a rubber tree (restore meta 1 if it does not fit).
+
     GrowTree,
 }
 
-/// Random tick of `block` at meta `meta`. `roll(n)` is `random.nextInt(n)`.
 pub fn flora_random_tick(
     block: &str,
     meta: u8,
@@ -50,24 +45,20 @@ pub fn flora_random_tick(
     }
 }
 
-/// One block a generated chunk should place.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Feature {
-    /// Ore block `block` (meta `meta`) replacing stone at the position.
+
     Ore {
         block: &'static str,
         meta: u8,
         pos: (i32, i32, i32),
     },
-    /// A rubber tree attempt at column `(x, z)`.
+
     RubberTree { x: i32, z: i32 },
-    /// An indigo flower patch attempt at column `(x, z)`.
+
     IndigoPatch { x: i32, z: i32 },
 }
 
-/// Everything RedPower generates in the chunk whose block origin is `(chunk_x, chunk_z)`.
-/// `rng_f` is a float in `[0,1)`, `rng_n(n)` an int in `0..n`. Ore positions are returned for
-/// the caller to keep only where the world has stone.
 pub fn chunk_features(
     chunk_x: i32,
     chunk_z: i32,
@@ -99,13 +90,11 @@ pub fn chunk_features(
     out
 }
 
-/// Damage the held item deals to `victim_kind`, or `None` when the item is not ours.
 pub fn melee_damage(held_item: &str, victim_kind: &str, disjunction_level: u32) -> Option<i32> {
     (held_item == athame::ATHAME_ITEM_ID)
         .then(|| athame::athame_attack_damage(athame::is_ender_mob(victim_kind), disjunction_level))
 }
 
-/// Using `item` on the `clicked_face` of a block places a ribbon cable on that face.
 pub fn ribbon_placement(item: &str, clicked_face: Direction) -> Option<RibbonCable> {
     (item == RIBBON_ITEM_ID).then(|| RibbonCable::place_on_clicked_face(clicked_face))
 }

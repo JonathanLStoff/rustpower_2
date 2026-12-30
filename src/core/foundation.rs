@@ -1,21 +1,9 @@
-//! Core runtime foundation: orientation math (`MathLib`, `Matrix3`, `Quat`), floppy disk image
-//! utilities (`DiskLib`), recipe matching (`CraftLib`, `OreStack`) and the VLC packet descriptors
-//! (`PacketVLC`, `Packet211TileDesc`, `Packet212GuiEvent`).
-//!
-//! Ports of `eloraam.core.{MathLib, Matrix3, Quat, DiskLib, CraftLib, PacketVLC,
-//! Packet211TileDesc, Packet212GuiEvent}`. Pure logic, no engine calls.
-
 use super::spatial::Vector3;
 use rekkit_core::inventory::ItemStack;
 use std::collections::{HashMap, HashSet};
 use std::f64::consts::PI;
 use std::sync::OnceLock;
 
-// ---------------------------------------------------------------------------------------------
-// Quat
-// ---------------------------------------------------------------------------------------------
-
-/// Quaternion `s + xi + yj + zk`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Quat {
     pub s: f64,
@@ -42,14 +30,12 @@ impl Quat {
         Self { s, x, y, z }
     }
 
-    /// Rotation of `a` radians around the axis `(xi, yi, zi)` (axis is not normalised).
     pub fn around_axis(xi: f64, yi: f64, zi: f64, a: f64) -> Self {
         let h = a * 0.5;
         let sn = h.sin();
         Self::new(h.cos(), xi * sn, yi * sn, zi * sn)
     }
 
-    /// `self = self * q`.
     pub fn multiply(&mut self, q: &Self) {
         let ts = self.s * q.s - self.x * q.x - self.y * q.y - self.z * q.z;
         let tx = self.s * q.x + self.x * q.s - self.y * q.z + self.z * q.y;
@@ -58,7 +44,6 @@ impl Quat {
         *self = Self::new(ts, tx, ty, tz);
     }
 
-    /// Original `rightMultiply` (the product with the opposite handedness of the cross term).
     pub fn right_multiply(&mut self, q: &Self) {
         let ts = self.s * q.s - self.x * q.x - self.y * q.y - self.z * q.z;
         let tx = self.s * q.x + self.x * q.s + self.y * q.z - self.z * q.y;
@@ -82,7 +67,6 @@ impl Quat {
         }
     }
 
-    /// Rotate `v` in place (`q v q^-1` as written by the original).
     pub fn rotate(&self, v: &mut Vector3) {
         let ts = -self.x * v.x - self.y * v.y - self.z * v.z;
         let tx = self.s * v.x + self.y * v.z - self.z * v.y;
@@ -94,11 +78,6 @@ impl Quat {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
-// Matrix3
-// ---------------------------------------------------------------------------------------------
-
-/// 3x3 rotation matrix, row-major (`xx xy xz / yx yy yz / zx zy zz`).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Matrix3 {
     pub xx: f64,
@@ -125,7 +104,6 @@ impl Matrix3 {
         zz: 1.0,
     };
 
-    /// Matrix of the (unit) quaternion `q`.
     pub fn from_quat(q: &Quat) -> Self {
         Self {
             xx: q.s * q.s + q.x * q.x - q.z * q.z - q.y * q.y,
@@ -140,7 +118,6 @@ impl Matrix3 {
         }
     }
 
-    /// `self * m` as a new matrix.
     pub fn multiply(&self, m: &Self) -> Self {
         Self {
             xx: self.xx * m.xx + self.xy * m.yx + self.xz * m.zx,
@@ -155,7 +132,6 @@ impl Matrix3 {
         }
     }
 
-    /// Row `n` (0 = x, 1 = y, otherwise z) as a vector.
     pub fn basis_vector(&self, n: usize) -> Vector3 {
         match n {
             0 => Vector3::new(self.xx, self.xy, self.xz),
@@ -170,7 +146,6 @@ impl Matrix3 {
             + self.xz * (self.yx * self.zy - self.yy * self.zx)
     }
 
-    /// Rotate `v` in place by the transpose-product used by the original (`M^T v`).
     pub fn rotate(&self, v: &mut Vector3) {
         let tx = self.xx * v.x + self.yx * v.y + self.zx * v.z;
         let ty = self.xy * v.x + self.yy * v.y + self.zy * v.z;
@@ -180,10 +155,6 @@ impl Matrix3 {
         v.z = tz;
     }
 }
-
-// ---------------------------------------------------------------------------------------------
-// MathLib
-// ---------------------------------------------------------------------------------------------
 
 static ORIENT_QUATS: OnceLock<[Quat; 24]> = OnceLock::new();
 static ORIENT_MATRICES: OnceLock<[Matrix3; 24]> = OnceLock::new();
@@ -218,7 +189,6 @@ fn orient_quats() -> &'static [Quat; 24] {
     })
 }
 
-/// Matrix for the block orientation `(down, rot)`; `down` in 0..6, `rot` in 0..4.
 pub fn orient_matrix(down: usize, rot: usize) -> Matrix3 {
     let list = ORIENT_MATRICES.get_or_init(|| {
         let q = orient_quats();
@@ -231,35 +201,26 @@ pub fn orient_matrix(down: usize, rot: usize) -> Matrix3 {
     list[down * 4 + rot]
 }
 
-/// Quaternion for the block orientation `(down, rot)`.
 pub fn orient_quat(down: usize, rot: usize) -> Quat {
     orient_quats()[down * 4 + rot]
 }
 
-// ---------------------------------------------------------------------------------------------
-// DiskLib
-// ---------------------------------------------------------------------------------------------
-
-/// Bytes in one floppy sector.
 pub const DISK_SECTOR_SIZE: usize = 128;
-/// Sectors on a floppy (256 KB).
+
 pub const DISK_SECTORS: usize = 2048;
-/// Total image size in bytes.
+
 pub const DISK_IMAGE_SIZE: usize = DISK_SECTOR_SIZE * DISK_SECTORS;
 
-/// 16 lowercase hex digits drawn from `next_nibble` (a source of values in `0..16`).
 pub fn generate_serial_number(mut next_nibble: impl FnMut() -> u32) -> String {
     (0..16)
         .map(|_| format!("{:x}", next_nibble() & 15))
         .collect()
 }
 
-/// File name of a disk image: `disk_<serno>.img`.
 pub fn disk_file_name(serno: &str) -> String {
     format!("disk_{serno}.img")
 }
 
-/// Relative save directory for disk images (under the world save dir).
 pub const DISK_SAVE_SUBDIR: &str = "redpower";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -268,7 +229,6 @@ pub enum DiskError {
     BadLength(usize),
 }
 
-/// In-memory floppy image of 2048 sectors of 128 bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiskImage {
     data: Vec<u8>,
@@ -287,7 +247,6 @@ impl DiskImage {
         }
     }
 
-    /// Load an image from bytes; shorter input is zero padded, longer input is rejected.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, DiskError> {
         if bytes.len() > DISK_IMAGE_SIZE {
             return Err(DiskError::BadLength(bytes.len()));
@@ -322,14 +281,8 @@ impl DiskImage {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
-// OreStack / CraftLib
-// ---------------------------------------------------------------------------------------------
-
-/// Damage value that matches any damage.
 pub const WILDCARD_DAMAGE: u16 = 32767;
 
-/// Ore dictionary: ore name -> set of `(item_id, damage)` members.
 #[derive(Debug, Default, Clone)]
 pub struct OreDictionary {
     entries: HashMap<String, HashSet<(String, u16)>>,
@@ -352,7 +305,6 @@ impl OreDictionary {
     }
 }
 
-/// A recipe ingredient: either a concrete item or an ore-dictionary name, with a required count.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OreStack {
     Item {
@@ -388,7 +340,6 @@ impl OreStack {
         }
     }
 
-    /// Whether `stack` is the kind of item this ingredient names (count is not compared).
     pub fn matches(&self, stack: &ItemStack, ores: &OreDictionary) -> bool {
         match self {
             Self::Item {
@@ -404,14 +355,12 @@ impl OreStack {
     }
 }
 
-/// One alloy furnace recipe: ingredients and the result.
 #[derive(Debug, Clone)]
 pub struct AlloyRecipe {
     pub inputs: Vec<OreStack>,
     pub output: ItemStack,
 }
 
-/// What an alloy takes from any mod: the original's ore name, today's common item tag and our own item.
 pub const SHARED_METALS: [(&str, &str, &str); 4] = [
     ("ingotCopper", "c:ingots/copper", "minecraft:copper_ingot"),
     ("ingotTin", "c:ingots/tin", "rustpower_2:tin_ingot"),
@@ -419,12 +368,11 @@ pub const SHARED_METALS: [(&str, &str, &str); 4] = [
     ("dustNikolite", "c:dusts/nikolite", "rustpower_2:nikolite"),
 ];
 
-/// Recipe registry shared by the machines (`CraftLib`).
 #[derive(Debug, Default, Clone)]
 pub struct CraftLib {
     pub alloy_recipes: Vec<AlloyRecipe>,
     pub damage_on_craft: HashSet<String>,
-    /// Tool item id -> container item id left behind when it is consumed.
+
     pub damage_container: HashMap<String, String>,
     pub ores: OreDictionary,
 }
@@ -444,7 +392,6 @@ impl CraftLib {
             .insert(tool.to_string(), container.to_string());
     }
 
-    /// Registers the alloy furnace recipes (`CraftLib` recipe table, spec 7.1).
     pub fn register_default_alloy_recipes(&mut self) {
         let it = |id: &str, n: u32| OreStack::item(id, WILDCARD_DAMAGE, n);
         let out = |id: &str, n: u32| ItemStack {
@@ -493,7 +440,7 @@ impl CraftLib {
             out(&rp("red_doped_wafer"), 1),
             vec![it(&rp("silicon_wafer"), 1), it("minecraft:redstone", 4)],
         );
-        // Recycling: (input, count, output, yield)
+
         let mut recycle: Vec<(String, u32, &str, u32)> = vec![
             ("minecraft:iron_bars".into(), 8, "minecraft:iron_ingot", 3),
             ("minecraft:minecart".into(), 1, "minecraft:iron_ingot", 5),
@@ -534,9 +481,6 @@ impl CraftLib {
         }
     }
 
-    /// First recipe whose every ingredient is covered by `input[ofs..len]`. With `decr`, the
-    /// ingredients are removed from the slots (a consumed slot with a container item turns into
-    /// one container item, otherwise it empties).
     pub fn get_alloy_result(
         &self,
         input: &mut [Option<ItemStack>],
@@ -574,8 +518,7 @@ impl CraftLib {
                         } else if let (OreStack::Item { .. }, Some(c)) =
                             (ing, self.damage_container.get(&slot.item_id))
                         {
-                            // Only concrete-item ingredients leave a container behind
-                            // (the original's ore branch just empties the slot).
+
                             let mut left = slot.clone();
                             left.item_id = c.clone();
                             left.count = 1;
@@ -595,10 +538,6 @@ impl CraftLib {
         None
     }
 }
-
-// ---------------------------------------------------------------------------------------------
-// PacketVLC and the two packet descriptors
-// ---------------------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PacketError {
@@ -621,7 +560,6 @@ pub fn write_uvlc(out: &mut Vec<u8>, mut l: u64) {
     }
 }
 
-/// Signed VLC: sign in the low bit, magnitude above it.
 pub fn write_vlc(out: &mut Vec<u8>, l: i64) {
     let v = if l >= 0 {
         (l as u64) << 1
@@ -631,7 +569,6 @@ pub fn write_vlc(out: &mut Vec<u8>, l: i64) {
     write_uvlc(out, v);
 }
 
-/// Cursor over a byte slice with the VLC readers.
 #[derive(Debug, Clone)]
 pub struct PacketReader<'a> {
     data: &'a [u8],
@@ -654,7 +591,7 @@ impl<'a> PacketReader<'a> {
         let mut sc = 0u32;
         loop {
             let b = self.byte()?;
-            // The original shifts an int; beyond 64 bits the value is rejected.
+
             tr |= u64::from(b & 127).checked_shl(sc).unwrap_or(0);
             if b & 128 == 0 {
                 return Ok(tr);
@@ -687,10 +624,8 @@ impl<'a> PacketReader<'a> {
     }
 }
 
-/// Maximum body length of either packet.
 pub const MAX_PACKET_BODY: usize = 65535;
 
-/// Tile description packet (id 211): sub id, block position, body.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Packet211TileDesc {
     pub sub_id: u8,
@@ -751,7 +686,6 @@ impl Packet211TileDesc {
     }
 }
 
-/// GUI event packet (id 212): window id, event id, body.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Packet212GuiEvent {
     pub window_id: u8,

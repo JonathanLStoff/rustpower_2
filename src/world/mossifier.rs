@@ -1,15 +1,3 @@
-//! RustPower 2 mossifier and brick cracking mechanics.
-//!
-//! Java reference: `eloraam/world/{BlockBrickMossifier,BlockCobbleMossifier}.java`.
-//!
-//! Mechanics:
-//! - Brick cracking (`crackBrick`): When stone bricks are adjacent to both water and lava
-//!   across their 6 faces, a 50% chance cracks the bricks (`minecraft:cracked_stone_bricks`).
-//! - Moss spreading (`spreadMoss`): In shaded/damp conditions (block above is covered, not seeing sky),
-//!   adjacent cobblestone and stone bricks touching water have a 50% chance to turn into their
-//!   mossy variants (`minecraft:mossy_cobblestone` and `minecraft:mossy_stone_bricks`).
-
-/// Block IDs involved in mossifier and brick cracking transformations.
 pub const COBBLESTONE: &str = "minecraft:cobblestone";
 pub const MOSSY_COBBLESTONE: &str = "minecraft:mossy_cobblestone";
 pub const STONE_BRICKS: &str = "minecraft:stone_bricks";
@@ -21,27 +9,21 @@ pub const LAVA: &str = "minecraft:lava";
 pub const FLOWING_LAVA: &str = "minecraft:flowing_lava";
 pub const AIR: &str = "minecraft:air";
 
-/// Checks if a block is water.
 pub fn is_water(id: &str) -> bool {
     let stripped = id.strip_prefix("minecraft:").unwrap_or(id);
     stripped == "water" || stripped == "flowing_water"
 }
 
-/// Checks if a block is lava.
 pub fn is_lava(id: &str) -> bool {
     let stripped = id.strip_prefix("minecraft:").unwrap_or(id);
     stripped == "lava" || stripped == "flowing_lava"
 }
 
-/// Checks if a block is air.
 pub fn is_air(id: &str) -> bool {
     let stripped = id.strip_prefix("minecraft:").unwrap_or(id);
     stripped == "air" || stripped == "cave_air" || stripped == "void_air"
 }
 
-/// Checks if adjacent 6 blocks contain both water and lava, cracking stone bricks.
-///
-/// Java: `BlockBrickMossifier.crackBrick`
 pub fn try_crack_brick(
     get_block: impl Fn(i32, i32, i32) -> &'static str,
     pos: (i32, i32, i32),
@@ -76,23 +58,12 @@ pub fn try_crack_brick(
     }
 }
 
-/// Result of a moss spread attempt onto an adjacent position.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MossSpreadTarget {
     pub pos: (i32, i32, i32),
     pub new_block_id: &'static str,
 }
 
-/// Attempts to spread moss from a mossy block `(x, y, z)` to 4 horizontal neighbors.
-///
-/// Java: `BlockBrickMossifier.spreadMoss` and `BlockCobbleMossifier.b`
-///
-/// Requirements:
-/// - Block above source is solid/opaque or not seeing direct sunlight.
-/// - Neighbor is cobblestone or stone bricks.
-/// - Block above neighbor is air and does not see direct sunlight.
-/// - Neighbor is horizontally adjacent to water.
-/// - 50% roll passes (`rng_coin_flip == true`).
 pub fn try_spread_moss(
     get_block: impl Fn(i32, i32, i32) -> &'static str,
     sees_sky: impl Fn(i32, i32, i32) -> bool,
@@ -102,16 +73,15 @@ pub fn try_spread_moss(
 ) -> Vec<MossSpreadTarget> {
     let (x, y, z) = pos;
 
-    // Source must be shaded / covered
     if !is_solid_above_source || sees_sky(x, y + 1, z) {
         return Vec::new();
     }
 
     let horizontal_neighbors = [
-        (x, y, z - 1), // North
-        (x, y, z + 1), // South
-        (x - 1, y, z), // West
-        (x + 1, y, z), // East
+        (x, y, z - 1),
+        (x, y, z + 1),
+        (x - 1, y, z),
+        (x + 1, y, z),
     ];
 
     let mut results = Vec::new();
@@ -126,13 +96,11 @@ pub fn try_spread_moss(
             _ => continue,
         };
 
-        // Block directly above neighbor must be air and not see direct sky
         let above_neighbor = get_block(nx, ny + 1, nz);
         if !is_air(above_neighbor) || sees_sky(nx, ny + 1, nz) {
             continue;
         }
 
-        // Check if neighbor is horizontally adjacent to water
         let neighbor_faces = [
             (nx, ny, nz - 1),
             (nx, ny, nz + 1),
@@ -171,15 +139,12 @@ mod tests {
             }
         };
 
-        // Lava + water + true roll -> cracked
         let res = try_crack_brick(world, (0, 10, 0), true);
         assert_eq!(res, Some(CRACKED_STONE_BRICKS));
 
-        // False roll -> None
         let res_fail = try_crack_brick(world, (0, 10, 0), false);
         assert_eq!(res_fail, None);
 
-        // Missing lava -> None
         let world_no_lava = |x: i32, _y: i32, _z: i32| {
             if x == 1 {
                 WATER
@@ -231,11 +196,9 @@ mod tests {
             }
         };
 
-        // If source is uncovered (not solid above) -> fails
         let targets1 = try_spread_moss(world, |_x, _y, _z| false, false, (0, 10, 0), || true);
         assert!(targets1.is_empty());
 
-        // If neighbor sees direct sunlight -> fails
         let targets2 = try_spread_moss(world, |_x, _y, _z| true, true, (0, 10, 0), || true);
         assert!(targets2.is_empty());
     }

@@ -1,7 +1,3 @@
-// The logic gate tiles. Each uses vanilla's repeater template: `facing` is the gate's back, the
-// vanilla diode puts out 15 on its front while `powered`, and `sides` names the other sides it
-// puts out on (block_signal). The gates themselves are src/logic.rs.
-
 use super::world::{facing, offset, opposite};
 use rp2;
 use rp2::logic::{self, Gate, Seen, Settings, Transceiver};
@@ -12,7 +8,6 @@ use crate::Game;
 
 type Nbt = mod_api::Compound;
 
-/// Whether a signal comes into `pos` from the direction `d`.
 pub(super) fn input(game: &Game, pos: [i32; 3], d: Direction) -> bool {
     let at = offset(pos, d);
     if game.native_block(at) == "minecraft:redstone_wire" {
@@ -39,7 +34,6 @@ fn save(gate: &Gate, nbt: &mut Nbt) {
     }
 }
 
-/// What the gate's screen set; what nobody has set yet is written down for the screen to show.
 pub(super) fn settings(gate: &Gate, nbt: &mut Nbt) -> Settings {
     let mut set = Settings::of(gate.kind);
     let fields = [
@@ -63,17 +57,13 @@ pub(super) fn settings(gate: &Gate, nbt: &mut Nbt) -> Settings {
     set
 }
 
-/// One tick in this many, a gate's torch gives off a grain of dust.
 const PUFF: u32 = 24;
 
-/// The click of a gate that changes over, at half pitch as the original's.
 pub fn click(game: &mut Game, pos: [i32; 3]) {
     let at = pos.map(|c| f64::from(c) + 0.5);
     game.play_sound("minecraft:block.lever.click", at, 0.3, 0.5);
 }
 
-/// Dust from one of the gate's torches, if that one is lit (`RenderLogic.randomDisplayTick`).
-/// The client has no hook for it, so the server sends it.
 fn puff(game: &mut Game, pos: [i32; 3], back: Direction, gate: &Gate, set: &Settings, pick: u32) {
     let Some(look) = gate.look(set).filter(|l| !l.torches.is_empty()) else {
         return;
@@ -138,7 +128,7 @@ pub fn tick(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     );
     let out = gate.out(&set);
     let yes = |on: bool| if on { "true" } else { "false" }.to_string();
-    // A cell's runs are the wires' to show; its own part is what it puts on the crossing one.
+
     let shown = if cell {
         let posts = logic::posts(back, |d| {
             let at = offset(pos, d);
@@ -178,7 +168,6 @@ pub fn tick(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     }
 }
 
-/// The transceiver's state, as its block entity keeps it.
 pub(super) fn load_transceiver(nbt: &Nbt) -> Transceiver {
     let number = |key: &str| match nbt.get(&key.into()) {
         Some(mod_api::Tag::String(s)) => String::from_utf16_lossy(&s.0).parse().unwrap_or(0),
@@ -191,7 +180,6 @@ pub(super) fn load_transceiver(nbt: &Nbt) -> Transceiver {
     }
 }
 
-/// One tick of the bus transceiver at `pos`.
 fn transceive(game: &mut Game, pos: [i32; 3], entity: &mut Entity, swapped: bool) {
     let back = facing(game, pos);
     let behind = super::computer::bundled_at(game, pos, &[back]);
@@ -227,14 +215,12 @@ fn transceive(game: &mut Game, pos: [i32; 3], entity: &mut Entity, swapped: bool
     }
 }
 
-/// What the transceiver at `pos` puts on the cable at its side `d`.
 pub fn transceiver(game: &mut Game, pos: [i32; 3], d: Direction) -> u16 {
     let side = logic::side(facing(game, pos), d);
     game.native_with_mod_block_entity(pos, |e| load_transceiver(&e.nbt).lines(side))
         .unwrap_or(0)
 }
 
-/// Changes the gate at `pos` with `how`: a click, or a sneaking screwdriver's next variant.
 pub fn alter(game: &mut Game, pos: [i32; 3], how: fn(&mut Gate) -> bool) -> bool {
     let Some(kind) = logic::kind(&game.native_block(pos)) else {
         return false;

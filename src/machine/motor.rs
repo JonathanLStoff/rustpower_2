@@ -1,29 +1,17 @@
-//! Frame Motor (`rustpower_2:frame_motor`): port of `TileMotor`.
-//!
-//! Mirrors:
-//! - Tile entity registration name `"RPMotor"`, `BlockMachine` metadata 7.
-//! - Extended ID 7.
-//! - Packet synchronization (Packet 211 `subId = 7`, 4-byte payload `[rot, md, mp+1, flags]`).
-//! - Frame structural movement packet (`IFrameSupport`).
-//! - IRotatable rotation mechanics (primary 0..=3 face, secondary 0..=5 direction).
-//! - Blutricity consumption and movement state tracking.
-
 use super::base::{FrameSupport, Rotatable, SUBID_TILE_MACHINE};
 use super::frame::{drive_side, MotorState, MOVE_TICKS};
 use crate::core::foundation::{Packet211TileDesc, PacketError};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// Tile entity registration name in `GameRegistry`.
 pub const MOTOR_TE_NAME: &str = "RPMotor";
-/// Extended ID (`getExtendedID`).
+
 pub const MOTOR_EXTENDED_ID: u8 = 7;
-/// Block ID.
+
 pub const MOTOR_BLOCK_ID: &str = "rustpower_2:frame_motor";
-/// BlockMachine metadata index.
+
 pub const MOTOR_METADATA: u8 = 7;
 
-/// Frame Motor Tile Entity (`TileMotor`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TileMotor {
     pub rotation: i32,
@@ -58,70 +46,55 @@ impl TileMotor {
         }
     }
 
-    /// Construct with primary facing (0..=3) and secondary side (0..=5).
     pub fn with_facing(side: u8, face: u8) -> Self {
         let rot = ((side as i32 & 7) << 2) | (face as i32 & 3);
         Self::new(rot)
     }
 
-    /// Primary face rotation value (`0..=3`).
     pub fn primary_rotation(&self) -> u8 {
         (self.rotation & 3) as u8
     }
 
-    /// Secondary side direction value (`0..=5`).
     pub fn secondary_rotation(&self) -> u8 {
         ((self.rotation >> 2) & 7) as u8
     }
 
-    /// Side of the motor the first connected frame sits on (`Rotation >> 2 ^ 1`).
     pub fn frame_side(&self) -> i32 {
         (self.rotation >> 2) ^ 1
     }
 
-    /// Direction the motor pushes the frame, calculated from `rotation`.
     pub fn drive_side(&self) -> i32 {
         drive_side(self.rotation)
     }
 
-    /// Can a frame link connect *into* this side of the motor (`TileMotor.canFrameConnectIn`).
     pub fn can_frame_connect_in(&self, dir: i32) -> bool {
         dir != self.frame_side()
     }
 
-    /// Can a frame link connect *out* of this side of the motor (`TileMotor.canFrameConnectOut`).
     pub fn can_frame_connect_out(&self, dir: i32) -> bool {
         dir == self.frame_side()
     }
 
-    /// Power drawn per tick while moving: `100 + 10 * LinkSize`.
     pub fn power_cost(&self) -> f64 {
         100.0 + 10.0 * f64::from(self.link_size.max(0))
     }
 
-    /// Move progress scaled 0.0..=1.0 for rendering (`getMoveScaled`).
     pub fn move_scaled(&self) -> f32 {
         (self.move_pos.max(0) as f32) / MOVE_TICKS as f32
     }
 
-    /// Pack status flags into single byte:
-    /// Bit 0: `powered`
-    /// Bit 1: `active`
-    /// Bit 2: `charged`
     pub fn flags_byte(&self) -> u8 {
         (if self.powered { 1 } else { 0 })
             | (if self.active { 2 } else { 0 })
             | (if self.charged { 4 } else { 0 })
     }
 
-    /// Unpack status flags from byte.
     pub fn set_flags_byte(&mut self, flags: u8) {
         self.powered = (flags & 1) != 0;
         self.active = (flags & 2) != 0;
         self.charged = (flags & 4) != 0;
     }
 
-    /// Convert to lower-level `MotorState`.
     pub fn to_motor_state(&self) -> MotorState {
         MotorState {
             rotation: self.rotation,
@@ -134,7 +107,6 @@ impl TileMotor {
         }
     }
 
-    /// Sync state from lower-level `MotorState`.
     pub fn update_from_motor_state(&mut self, state: &MotorState) {
         self.rotation = state.rotation;
         self.move_dir = state.move_dir;
@@ -145,11 +117,6 @@ impl TileMotor {
         self.link_size = state.link_size;
     }
 
-    // ------------------------------------------------------------------------
-    // Packet Synchronization (Packet 211, subId = 7)
-    // ------------------------------------------------------------------------
-
-    /// Write 4-byte payload to packet buffer: `[rot, md, mp + 1, flags]`.
     pub fn write_to_packet(&self) -> [u8; 4] {
         [
             self.rotation as u8,
@@ -159,7 +126,6 @@ impl TileMotor {
         ]
     }
 
-    /// Read 4-byte payload from packet buffer.
     pub fn read_from_packet(&mut self, data: &[u8]) -> Result<(), PacketError> {
         if data.len() < 4 {
             return Err(PacketError::NotEnoughData);
@@ -171,7 +137,6 @@ impl TileMotor {
         Ok(())
     }
 
-    /// Create full `Packet211TileDesc` for this motor at `(x, y, z)`.
     pub fn write_tile_packet(&self, x: i32, y: i32, z: i32) -> Packet211TileDesc {
         let payload = self.write_to_packet();
         Packet211TileDesc {
@@ -183,17 +148,12 @@ impl TileMotor {
         }
     }
 
-    /// Handle incoming `Packet211TileDesc`. Returns error if subId != 7 or data is truncated.
     pub fn handle_tile_packet(&mut self, pkt: &Packet211TileDesc) -> Result<(), PacketError> {
         if pkt.sub_id != SUBID_TILE_MACHINE {
             return Err(PacketError::BadVlc);
         }
         self.read_from_packet(&pkt.body)
     }
-
-    // ------------------------------------------------------------------------
-    // NBT Persistence
-    // ------------------------------------------------------------------------
 
     pub fn write_nbt(&self, nbt: &mut HashMap<String, String>) {
         nbt.insert("rot".into(), self.rotation.to_string());
@@ -285,7 +245,6 @@ mod tests {
         assert_eq!(motor.primary_rotation(), 0);
         assert_eq!(motor.secondary_rotation(), 0);
 
-        // Rotate primary: 0 -> 1 -> 2 -> 3 -> 0
         assert!(motor.rotate_with_screwdriver(0, false));
         assert_eq!(motor.primary_rotation(), 1);
         assert!(motor.rotate_with_screwdriver(0, false));
@@ -295,7 +254,6 @@ mod tests {
         assert!(motor.rotate_with_screwdriver(0, false));
         assert_eq!(motor.primary_rotation(), 0);
 
-        // Rotate secondary: 0 -> 1 -> 2 -> 3 -> 4 -> 5 -> 0
         for expected in 1..=5 {
             assert!(motor.rotate_with_screwdriver(0, true));
             assert_eq!(motor.secondary_rotation(), expected);
@@ -303,7 +261,6 @@ mod tests {
         assert!(motor.rotate_with_screwdriver(0, true));
         assert_eq!(motor.secondary_rotation(), 0);
 
-        // When moving (move_pos >= 0), rotation is locked
         motor.move_pos = 5;
         assert!(!motor.rotate_with_screwdriver(0, false));
         assert!(!motor.rotate_with_screwdriver(0, true));
@@ -311,7 +268,7 @@ mod tests {
 
     #[test]
     fn test_motor_packet_and_frame_roundtrip() {
-        let mut motor = TileMotor::new(14); // rot = (3 << 2) | 2 = 14
+        let mut motor = TileMotor::new(14);
         motor.move_dir = 2;
         motor.move_pos = 8;
         motor.powered = true;
@@ -334,7 +291,6 @@ mod tests {
         assert!(restored.active);
         assert!(restored.charged);
 
-        // Frame packet round trip
         let frame_pkt = motor.frame_packet();
         let mut frame_restored = TileMotor::new(0);
         assert!(frame_restored.handle_frame_packet(&frame_pkt).is_ok());

@@ -1,55 +1,37 @@
-//! IO Expander flat peripheral (`TileIOExpander`, BlockMultipart meta 0 in peripheralFlat).
-//!
-//! Connects to ribbon cable / Redbus at configurable address (default 3), mapping 4 memory-mapped
-//! registers to 16 distinct bundled cable channels:
-//! - Register 0: RBuf low byte (channels 1..=8 input latch)
-//! - Register 1: RBuf high byte (channels 9..=16 input latch)
-//! - Register 2: WBufNew low byte (channels 1..=8 pending output)
-//! - Register 3: WBufNew high byte (channels 9..=16 pending output)
-//!
-//! Provides atomic 16-bit input latching and output driving for automation control from 6502 assembly.
-//! Includes DIP switch configuration GUI (`GuiBusId`, `ContainerBusId`).
-
 use crate::core::math::rot_to_side;
 use crate::core::spatial::WorldCoord;
 use crate::wiring::rules::{map_rot_to_con, rot_power_state, Connectable, RuleWorld};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// Default Redbus peripheral address for IO Expander (§2.7).
 pub const DEFAULT_ADDRESS: u8 = 3;
 
-/// Ticks between a register write and output reaching the cable (`scheduleTick(2)` in Java).
 pub const WRITE_DELAY_TICKS: u32 = 2;
 
-/// Connectable mask for flat multipart resting on bottom face (bits 0..=3: 15).
 pub const CONNECTABLE_MASK: u32 = 15;
 
-/// Connection class for Ribbon Cable / Redbus bus connection.
 pub const CONNECT_CLASS_RIBBON: i32 = 18;
 
-/// Connection class for Bundled Cable (16 channels).
 pub const CONNECT_CLASS_BUNDLED: i32 = 66;
 
-/// GUI dimensions for Set Bus ID screen (123x81).
 pub const GUI_SIZE: [f32; 2] = [123.0, 81.0];
 pub const GUI_TITLE: &str = "Set Bus Id";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct IoExpander {
-    /// Horizontal rotation on surface (0..=3).
+
     pub rotation: u32,
-    /// Active 16-channel output driven onto the bundled cable (`WBuf`).
+
     pub w_buf: u16,
-    /// Pending output written by Redbus/CPU before tick delay (`WBufNew`).
+
     pub w_buf_new: u16,
-    /// Atomically sampled 16-channel input from bundled cable (`RBuf`).
+
     pub r_buf: u16,
-    /// Redbus peripheral address (default 3, configurable 0..=255).
+
     pub rb_addr: u8,
-    /// Flag indicating an output update tick has been scheduled.
+
     pub tick_pending: bool,
-    /// Remaining delay ticks before pending output takes effect.
+
     pub delay: u32,
 }
 
@@ -60,7 +42,7 @@ impl Default for IoExpander {
 }
 
 impl IoExpander {
-    /// Create a new IO Expander with default settings (address 3, rotation 0).
+
     pub fn new() -> Self {
         Self {
             rotation: 0,
@@ -73,7 +55,6 @@ impl IoExpander {
         }
     }
 
-    /// Create an IO Expander with a specific rotation.
     pub fn with_rotation(rotation: u32) -> Self {
         Self {
             rotation: rotation & 3,
@@ -81,21 +62,15 @@ impl IoExpander {
         }
     }
 
-    /// Calculate rotation from player placement yaw (`onBlockPlacedBy` in Java).
-    /// `Rotation = (int)Math.floor(yaw * 4.0F / 360.0F + 0.5) + 1 & 3`
     pub fn from_yaw(yaw: f32) -> u32 {
         let r = ((yaw * 4.0 / 360.0 + 0.5).floor() as i32 + 1) & 3;
         r as u32
     }
 
-    /// The side on which this flat peripheral connects to Ribbon Cable / Redbus.
-    /// In Java: `CoreLib.rotToSide(this.Rotation)`.
     pub fn ribbon_side(&self) -> i32 {
         rot_to_side(self.rotation as i32)
     }
 
-    /// Connection class for each side (`getConnectClass` in Java).
-    /// The back/oriented side is Ribbon Cable (18); all other 3 planar sides are Bundled Cable (66).
     pub fn connect_class(&self, side: i32) -> i32 {
         if side == self.ribbon_side() {
             CONNECT_CLASS_RIBBON
@@ -104,31 +79,22 @@ impl IoExpander {
         }
     }
 
-    /// Connectable mask: 15 (bits 0..=3 for the 4 planar sides on bottom face).
     pub fn connectable_mask(&self) -> u32 {
         CONNECTABLE_MASK
     }
 
-    /// Corner power mode: 0 (flat peripheral).
     pub fn corner_power_mode(&self) -> i32 {
         0
     }
 
-    /// Read Redbus peripheral address (`rbGetAddr`).
     pub fn rb_get_addr(&self) -> u8 {
         self.rb_addr
     }
 
-    /// Set Redbus peripheral address (`rbSetAddr`).
     pub fn rb_set_addr(&mut self, addr: u8) {
         self.rb_addr = addr;
     }
 
-    /// Memory-mapped Redbus register read (`rbRead` in Java).
-    /// - 0: RBuf & 0xFF (low byte of 16-channel input)
-    /// - 1: RBuf >> 8 (high byte of 16-channel input)
-    /// - 2: WBufNew & 0xFF (low byte of pending output)
-    /// - 3: WBufNew >> 8 (high byte of pending output)
     pub fn rb_read(&self, reg: u8) -> u8 {
         match reg {
             0 => (self.r_buf & 0xFF) as u8,
@@ -139,9 +105,6 @@ impl IoExpander {
         }
     }
 
-    /// Memory-mapped Redbus register write (`rbWrite` in Java).
-    /// Writing registers 0 or 2 writes the low byte; 1 or 3 writes the high byte.
-    /// Schedules a 2-tick delay before the output reaches the cable.
     pub fn rb_write(&mut self, reg: u8, dat: u8) -> bool {
         match reg {
             0 | 2 => self.w_buf_new = (self.w_buf_new & 0xFF00) | u16::from(dat),
@@ -153,9 +116,6 @@ impl IoExpander {
         true
     }
 
-    /// Powering mask for bundled cable channel (`getPoweringMask(ch)` in Java).
-    /// Channel 0 is plain redstone (never driven by IO expander).
-    /// Channels 1..=16 correspond to bit (ch - 1) of active `w_buf`.
     pub fn powering_mask(&self, ch: usize) -> u32 {
         if ch == 0 || ch > 16 {
             return 0;
@@ -167,9 +127,6 @@ impl IoExpander {
         }
     }
 
-    /// World tick update (`onTileTick` in Java).
-    /// When scheduled tick arrives, updates active `w_buf` from pending `w_buf_new`.
-    /// Returns true if output changed and neighbours must be notified.
     pub fn on_tick(&mut self) -> bool {
         self.tick_pending = false;
         self.delay = 0;
@@ -181,8 +138,6 @@ impl IoExpander {
         }
     }
 
-    /// Progress one world tick. If a write was pending and delay expires, updates output.
-    /// Returns true if output changed.
     pub fn tick_step(&mut self) -> bool {
         if self.tick_pending {
             if self.delay <= 1 {
@@ -196,8 +151,6 @@ impl IoExpander {
         }
     }
 
-    /// Atomically sample all 16 bundled cable input channels (`powered(n)` checks channel n + 1).
-    /// Updates `r_buf` and returns true if any input changed.
     pub fn sample_inputs(&mut self, powered: impl Fn(usize) -> bool) -> bool {
         let mut new = self.r_buf;
         for n in 0..16 {
@@ -212,13 +165,11 @@ impl IoExpander {
         changed
     }
 
-    /// Sample adjacent bundled cables through world rules (`onBlockNeighborChange` in Java).
     pub fn on_neighbor_change<W: RuleWorld>(&mut self, w: &W, p: WorldCoord) -> bool {
         let rot = self.rotation;
         self.sample_inputs(|n| rot_power_state(w, p, 8, rot, n + 1) != 0)
     }
 
-    /// Toggle a bit of the bus ID via GUI click (`GuiBusId` DIP switch 0..=7).
     pub fn toggle_addr_bit(&mut self, bit: usize) -> u8 {
         if bit < 8 {
             self.rb_addr ^= 1 << bit;
@@ -226,7 +177,6 @@ impl IoExpander {
         self.rb_addr
     }
 
-    /// Handle GUI event packet (`ContainerBusId.handleGuiEvent`). Event 1 sets the bus address.
     pub fn handle_gui_event(&mut self, event_id: u8, byte_val: u8) -> bool {
         if event_id == 1 {
             self.rb_addr = byte_val;
@@ -236,14 +186,13 @@ impl IoExpander {
         }
     }
 
-    /// Convert to `Connectable` for wiring graph integration.
     pub fn as_connectable(&self) -> Connectable {
         let mut connect_class = [0i32; 6];
         for (side, val) in connect_class.iter_mut().enumerate() {
             *val = self.connect_class(side as i32);
         }
         let mut powering_mask = Vec::with_capacity(17);
-        powering_mask.push(0); // ch 0
+        powering_mask.push(0);
         for ch in 1..=16 {
             powering_mask.push(self.powering_mask(ch));
         }
@@ -255,7 +204,6 @@ impl IoExpander {
         }
     }
 
-    /// Integer array serialization (`[rot, wb, wbn, rb, rbaddr]`).
     pub fn to_ints(&self) -> [i32; 5] {
         [
             self.rotation as i32,
@@ -266,7 +214,6 @@ impl IoExpander {
         ]
     }
 
-    /// Integer array deserialization.
     pub fn from_ints(v: [i32; 5]) -> Self {
         Self {
             rotation: (v[0] as u32) & 3,
@@ -279,7 +226,6 @@ impl IoExpander {
         }
     }
 
-    /// Load state from NBT tag map.
     pub fn load_nbt(&mut self, nbt: &HashMap<String, String>) {
         if let Some(r) = nbt.get("rot").and_then(|v| v.parse::<u32>().ok()) {
             self.rotation = r & 3;
@@ -302,7 +248,6 @@ impl IoExpander {
         }
     }
 
-    /// Save state to NBT tag map.
     pub fn save_nbt(&self, nbt: &mut HashMap<String, String>) {
         nbt.insert("rot".into(), self.rotation.to_string());
         nbt.insert("wb".into(), self.w_buf.to_string());
@@ -330,7 +275,7 @@ mod tests {
         assert_eq!(IoExpander::from_yaw(270.0), 0);
 
         let io = IoExpander::with_rotation(0);
-        // rot 0 -> side 5 (East)
+
         assert_eq!(io.ribbon_side(), 5);
         assert_eq!(io.connect_class(5), CONNECT_CLASS_RIBBON);
         assert_eq!(io.connect_class(2), CONNECT_CLASS_BUNDLED);
@@ -340,7 +285,7 @@ mod tests {
         assert_eq!(io.corner_power_mode(), 0);
 
         let io1 = IoExpander::with_rotation(1);
-        // rot 1 -> side 3 (South)
+
         assert_eq!(io1.ribbon_side(), 3);
         assert_eq!(io1.connect_class(3), CONNECT_CLASS_RIBBON);
         assert_eq!(io1.connect_class(5), CONNECT_CLASS_BUNDLED);
@@ -351,37 +296,33 @@ mod tests {
         let mut io = IoExpander::new();
         assert_eq!(io.rb_get_addr(), 3);
 
-        // Write low byte (channels 1..=8) and high byte (channels 9..=16)
         assert!(io.rb_write(0, 0b1010_0101));
         assert!(io.rb_write(1, 0b1100_0011));
 
-        // Before tick, WBufNew has the written values, but WBuf is not yet driving
         assert_eq!(io.rb_read(2), 0b1010_0101);
         assert_eq!(io.rb_read(3), 0b1100_0011);
         assert_eq!(io.w_buf, 0);
         assert_eq!(io.powering_mask(1), 0);
         assert_eq!(io.powering_mask(16), 0);
 
-        // Delay is 2 ticks
-        assert!(!io.tick_step()); // tick 1: delay decrements to 1
+        assert!(!io.tick_step());
         assert_eq!(io.w_buf, 0);
-        assert!(io.tick_step()); // tick 2: delay expires, output updates
+        assert!(io.tick_step());
 
-        // Now WBuf is active
         assert_eq!(io.w_buf, 0b1100_0011_1010_0101);
-        // Channel 1 (bit 0): 1 -> active
+
         assert_ne!(io.powering_mask(1), 0);
-        // Channel 2 (bit 1): 0 -> 0
+
         assert_eq!(io.powering_mask(2), 0);
-        // Channel 8 (bit 7): 1 -> active
+
         assert_ne!(io.powering_mask(8), 0);
-        // Channel 9 (bit 8): 1 -> active
+
         assert_ne!(io.powering_mask(9), 0);
-        // Channel 11 (bit 10): 0 -> 0
+
         assert_eq!(io.powering_mask(11), 0);
-        // Channel 16 (bit 15): 1 -> active
+
         assert_ne!(io.powering_mask(16), 0);
-        // Channel 0 is never powered
+
         assert_eq!(io.powering_mask(0), 0);
         assert_eq!(io.powering_mask(17), 0);
     }
@@ -391,19 +332,15 @@ mod tests {
         let mut io = IoExpander::new();
         assert_eq!(io.r_buf, 0);
 
-        // Sample bundled cable lines: channels 1, 4, 12, 16 high
         let changed = io.sample_inputs(|ch_idx| matches!(ch_idx, 0 | 3 | 11 | 15));
         assert!(changed);
         assert_eq!(io.r_buf, (1 << 0) | (1 << 3) | (1 << 11) | (1 << 15));
 
-        // Read registers 0 and 1
-        assert_eq!(io.rb_read(0), (1 << 0) | (1 << 3)); // low byte: bits 0 and 3
-        assert_eq!(io.rb_read(1), (1 << (11 - 8)) | (1 << (15 - 8))); // high byte: bits 3 and 7
+        assert_eq!(io.rb_read(0), (1 << 0) | (1 << 3));
+        assert_eq!(io.rb_read(1), (1 << (11 - 8)) | (1 << (15 - 8)));
 
-        // Resampling identical inputs returns changed = false
         assert!(!io.sample_inputs(|ch_idx| matches!(ch_idx, 0 | 3 | 11 | 15)));
 
-        // Inputs drop to zero
         assert!(io.sample_inputs(|_| false));
         assert_eq!(io.rb_read(0), 0);
         assert_eq!(io.rb_read(1), 0);
@@ -412,18 +349,16 @@ mod tests {
     #[test]
     fn test_gui_bus_id_and_dip_switches() {
         let mut io = IoExpander::new();
-        assert_eq!(io.rb_get_addr(), 3); // bits 0 and 1 set
+        assert_eq!(io.rb_get_addr(), 3);
 
-        // Toggle bit 0 (clear it) -> addr becomes 2
         assert_eq!(io.toggle_addr_bit(0), 2);
-        // Toggle bit 4 (set it: +16) -> addr becomes 18
+
         assert_eq!(io.toggle_addr_bit(4), 18);
         assert_eq!(io.rb_get_addr(), 18);
 
-        // Packet event 1 sets bus address directly
         assert!(io.handle_gui_event(1, 42));
         assert_eq!(io.rb_get_addr(), 42);
-        // Unknown event returns false
+
         assert!(!io.handle_gui_event(2, 99));
         assert_eq!(io.rb_get_addr(), 42);
     }
@@ -437,7 +372,6 @@ mod tests {
         io.on_tick();
         io.r_buf = 0xABCD;
 
-        // Ints round-trip
         let ints = io.to_ints();
         let from_ints = IoExpander::from_ints(ints);
         assert_eq!(from_ints.rotation, 2);
@@ -445,7 +379,6 @@ mod tests {
         assert_eq!(from_ints.w_buf, 0x3412);
         assert_eq!(from_ints.r_buf, 0xABCD);
 
-        // NBT round-trip
         let mut nbt = HashMap::new();
         io.save_nbt(&mut nbt);
         let mut loaded = IoExpander::default();
@@ -459,7 +392,7 @@ mod tests {
     #[test]
     fn test_connectable_representation() {
         let mut io = IoExpander::with_rotation(0);
-        io.rb_write(0, 0x01); // channel 1
+        io.rb_write(0, 0x01);
         io.on_tick();
         let conn = io.as_connectable();
         assert_eq!(conn.connectable_mask, 15);
@@ -470,7 +403,6 @@ mod tests {
         assert_eq!(conn.powering_mask[2], 0);
     }
 
-    // Mock world to test on_neighbor_change with RuleWorld
     struct MockWorld {
         kind: BlockKind,
         opaque: bool,
@@ -521,7 +453,7 @@ mod tests {
             kind: BlockKind::Air,
             opaque: false,
         };
-        // Unpowered world should leave inputs at 0
+
         let changed = io.on_neighbor_change(&world, WorldCoord::ZERO);
         assert!(!changed);
         assert_eq!(io.r_buf, 0);
@@ -532,40 +464,26 @@ mod tests {
         let mut cpu = crate::Cpu6502::new();
         let mut io = IoExpander::new();
 
-        // Simulate 6502 CPU reading input from IO Expander and setting outputs.
-        // Input on IO expander: sensors on channels 1 & 2 (0x0003)
         io.r_buf = 0x0003;
 
-        // Assembly program:
-        // LDA $E000  (read low byte from IO expander: 0x03)
-        // CMP #$03
-        // BEQ match
-        // BRK
-        // match:
-        // LDA #$80   (activate channel 8 output actuator)
-        // STA $E000
-        // BRK
         let prog = [
-            0xAD, 0x00, 0xE0, // LDA $E000
-            0xC9, 0x03, // CMP #$03
-            0xF0, 0x01, // BEQ +1
-            0x00, // BRK
-            0xA9, 0x80, // LDA #$80
-            0x8D, 0x00, 0xE0, // STA $E000
-            0x00, // BRK
+            0xAD, 0x00, 0xE0,
+            0xC9, 0x03,
+            0xF0, 0x01,
+            0x00,
+            0xA9, 0x80,
+            0x8D, 0x00, 0xE0,
+            0x00,
         ];
 
-        // Map IO expander read register 0 to CPU address $E000
         cpu.load_program(0x0400, &prog);
         cpu.io_expander =
             rekkit_core::frequency::BundledSignal::from_digital_mask(io.rb_read(0) as u16);
 
         cpu.step_tick(20);
 
-        // CPU wrote 0x80 to address 0xE000
         assert_eq!(cpu.ram[0xE000], 0x80);
 
-        // Apply CPU output to IO Expander register 0
         io.rb_write(0, cpu.ram[0xE000]);
         assert_eq!(io.rb_read(2), 0x80);
         io.on_tick();
@@ -578,26 +496,16 @@ mod tests {
         let mut cpu = crate::Cpu6502::new();
         let mut io = IoExpander::new();
 
-        // High byte input: sensors on channel 16 (bit 15: 0x8000)
         io.r_buf = 0x8000;
 
-        // Assembly program:
-        // LDA $E001  (read high byte from IO expander: 0x80)
-        // CMP #$80
-        // BEQ match
-        // BRK
-        // match:
-        // LDA #$40   (activate channel 15 output actuator: bit 6 of high byte)
-        // STA $E001
-        // BRK
         let prog = [
-            0xAD, 0x01, 0xE0, // LDA $E001
-            0xC9, 0x80, // CMP #$80
-            0xF0, 0x01, // BEQ +1
-            0x00, // BRK
-            0xA9, 0x40, // LDA #$40
-            0x8D, 0x01, 0xE0, // STA $E001
-            0x00, // BRK
+            0xAD, 0x01, 0xE0,
+            0xC9, 0x80,
+            0xF0, 0x01,
+            0x00,
+            0xA9, 0x40,
+            0x8D, 0x01, 0xE0,
+            0x00,
         ];
 
         cpu.load_program(0x0400, &prog);
@@ -606,14 +514,12 @@ mod tests {
 
         cpu.step_tick(20);
 
-        // CPU wrote 0x40 to address 0xE001
         assert_eq!(cpu.ram[0xE001], 0x40);
 
-        // Apply CPU output to IO Expander register 1 (high byte)
         io.rb_write(1, cpu.ram[0xE001]);
         assert_eq!(io.rb_read(3), 0x40);
         io.on_tick();
-        // Channel 15 is active (bit 6 of high byte = bit 14 of w_buf = channel 15)
+
         assert_ne!(io.powering_mask(15), 0);
         assert_eq!(io.powering_mask(16), 0);
         assert_eq!(io.powering_mask(8), 0);

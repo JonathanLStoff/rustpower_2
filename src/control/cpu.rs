@@ -1,34 +1,24 @@
-//! The computer's processor (`TileCPU`): a 65EL02, a 65C02 with 16-bit modes, a second (return)
-//! stack in `r`, Forth's threaded-code pointer in `i`, a multiply/divide accumulator half in `d`,
-//! and an MMU instruction that maps a Redbus device into a 256-byte window of memory.
-//!
-//! The original's own quirks are kept, because the Forth system disks were built against them:
-//! `BIT`/`TRB`/`TSB` set Z when the masked value is not zero, and `TRB`/`TSB` change A, not memory.
-
 use std::collections::HashMap;
 
-/// Onboard memory, at address 0. The seven banks above it are the backplane's.
 pub const ONBOARD: usize = 8192;
-/// Where a cold boot puts the boot loader and starts.
+
 pub const BOOT_ADDR: u16 = 0x0400;
-/// Instructions a running computer gains each tick, and the most it may save up.
+
 pub const SLICE: i32 = 1_000;
 pub const MAX_SLICE: i32 = 100_000;
-/// The original's boot loader.
+
 pub static BOOT_ROM: &[u8] = include_bytes!("rpcboot.bin");
 
-/// What the processor reaches outside its own onboard memory.
 pub trait Bus {
-    /// A byte of backplane bank `bank` (0..=6); 255 where there is no memory.
+
     fn bank_read(&mut self, bank: usize, offset: usize) -> u8;
     fn bank_write(&mut self, bank: usize, offset: usize, value: u8);
-    /// A register of the Redbus device at `addr`; None when nothing answers.
+
     fn redbus_read(&mut self, addr: u8, reg: u8) -> Option<u8>;
-    /// False when nothing answers.
+
     fn redbus_write(&mut self, addr: u8, reg: u8, value: u8) -> bool;
 }
 
-/// A bus with nothing on it.
 pub struct NoBus;
 
 impl Bus for NoBus {
@@ -44,20 +34,19 @@ impl Bus for NoBus {
     }
 }
 
-/// The processor status bits, plus the emulation flag beside them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Flags {
     pub c: bool,
     pub z: bool,
     pub i: bool,
     pub d: bool,
-    /// 8-bit index registers.
+
     pub x: bool,
-    /// 8-bit accumulator and memory.
+
     pub m: bool,
     pub v: bool,
     pub n: bool,
-    /// Emulation mode: the stack stays in one page.
+
     pub e: bool,
 }
 
@@ -65,7 +54,7 @@ pub struct Flags {
 pub struct El02 {
     pub memory: Vec<u8>,
     pub a: u16,
-    /// The accumulator's high half while it is 8 bits wide.
+
     pub b: u16,
     pub x: u16,
     pub y: u16,
@@ -75,24 +64,24 @@ pub struct El02 {
     pub r: u16,
     pub pc: u16,
     pub flags: Flags,
-    /// Where a warm boot and `BRK` go.
+
     pub por: u16,
     pub brk: u16,
-    /// The Redbus device mapped in, the window's base, and whether it is open.
+
     pub mmu_device: u8,
     pub mmu_window: u16,
     pub mmu_open: bool,
-    /// The part of this memory other computers see through the Redbus.
+
     pub mmu_shared: u16,
     pub mmu_share: bool,
-    /// Instructions in hand; negative while halted.
+
     pub cycles: i32,
     pub rtc: u32,
-    /// The bus ids of the boot disk drive and console, and this computer's own.
+
     pub disk_id: u8,
     pub console_id: u8,
     pub bus_id: u8,
-    /// Set by `STP`: the original's joke, which sets the space above alight.
+
     pub on_fire: bool,
     waiting: bool,
     timed_out: bool,
@@ -156,7 +145,7 @@ fn unhex(text: &str) -> Option<Vec<u8>> {
 }
 
 impl El02 {
-    /// Resets the registers, reloads the boot loader and halts. The rest of memory stays.
+
     pub fn cold_boot(&mut self) {
         self.por = 0x2000;
         self.brk = 0x2000;
@@ -180,7 +169,6 @@ impl El02 {
         self.cycles = -1;
     }
 
-    /// Starts a halted computer where it stopped; restarts a running one at its reset address.
     pub fn warm_boot(&mut self) {
         if self.running() {
             self.sp = 0x0200;
@@ -198,7 +186,6 @@ impl El02 {
         self.cycles >= 0
     }
 
-    /// One world tick: runs until the instructions in hand are spent, `WAI`, or a Redbus timeout.
     pub fn tick(&mut self, bus: &mut dyn Bus) {
         self.rtc = self.rtc.wrapping_add(1);
         if !self.running() {
@@ -214,8 +201,6 @@ impl El02 {
         }
     }
 
-    /// Another computer reading this one through the Redbus: its shared window, if open. Only
-    /// onboard memory is reached.
     pub fn shared_read(&self, reg: u8) -> u8 {
         if !self.mmu_share {
             return 0;
@@ -267,21 +252,16 @@ impl El02 {
         }
     }
 
-    /// Moves the accumulator's high half to B.
     fn split_a(&mut self) {
         self.b = self.a >> 8;
         self.a &= 0xFF;
     }
 
-    // ---- memory ----
-
-    /// The window's register for `addr`, when the open MMU window covers it.
     fn window(&self, addr: u32) -> Option<u8> {
         let base = u32::from(self.mmu_window);
         (self.mmu_open && (base..base + 256).contains(&addr)).then(|| (addr - base) as u8)
     }
 
-    /// Addresses past 0xFFFF wrap, but only below the Redbus window, as in the original.
     fn read(&mut self, bus: &mut dyn Bus, addr: u32) -> u8 {
         if let Some(reg) = self.window(addr) {
             return match bus.redbus_read(self.mmu_device, reg) {
@@ -323,7 +303,6 @@ impl El02 {
         u16::from_le_bytes([low, self.read(bus, addr + 1)])
     }
 
-    /// A value of the width `byte` says.
     fn get(&mut self, bus: &mut dyn Bus, addr: u32, byte: bool) -> u16 {
         if byte {
             u16::from(self.read(bus, addr))
@@ -358,9 +337,6 @@ impl El02 {
         }
     }
 
-    // ---- operand addresses ----
-
-    /// Zero page plus an index register; an 8-bit index wraps within the page.
     fn zero_page_indexed(&mut self, bus: &mut dyn Bus, index: u16) -> u32 {
         let addr = u32::from(self.fetch(bus)) + u32::from(index);
         if self.flags.x {
@@ -374,7 +350,6 @@ impl El02 {
         u32::from(self.fetch_word(bus).wrapping_add(index))
     }
 
-    /// The address opcodes of the form `aaabbbbb` use for the eight accumulator operations.
     fn operand(&mut self, bus: &mut dyn Bus, mode: u8) -> u32 {
         let y = self.y;
         let addr = match mode {
@@ -403,7 +378,6 @@ impl El02 {
         u32::from(addr)
     }
 
-    /// The address for the four modes shared by shifts, `INC`/`DEC` and `MUL`/`DIV`.
     fn plain_operand(&mut self, bus: &mut dyn Bus, column: u8) -> u32 {
         match column {
             0 => u32::from(self.fetch(bus)),
@@ -412,8 +386,6 @@ impl El02 {
             _ => self.absolute_indexed(bus, self.x),
         }
     }
-
-    // ---- stacks ----
 
     fn push(&mut self, bus: &mut dyn Bus, value: u16, byte: bool) {
         if !byte {
@@ -443,7 +415,6 @@ impl El02 {
         }
     }
 
-    /// Push onto the return stack.
     fn push_r(&mut self, bus: &mut dyn Bus, value: u16, byte: bool) {
         if !byte {
             self.push_r(bus, value >> 8, true);
@@ -462,8 +433,6 @@ impl El02 {
         }
     }
 
-    // ---- arithmetic ----
-
     fn sign(byte: bool) -> u16 {
         if byte {
             0x80
@@ -480,13 +449,11 @@ impl El02 {
         }
     }
 
-    /// N and Z from a value as wide as the accumulator.
     fn nz(&mut self, value: u16) {
         self.flags.n = value & Self::sign(self.flags.m) != 0;
         self.flags.z = value == 0;
     }
 
-    /// N and Z from a value as wide as the index registers.
     fn nz_index(&mut self, value: u16) {
         self.flags.n = value & Self::sign(self.flags.x) != 0;
         self.flags.z = value == 0;
@@ -553,7 +520,6 @@ impl El02 {
         self.set_a(self.narrow_m(left as u16));
     }
 
-    /// D:A = A * value; signed while carry is set.
     fn multiply(&mut self, value: u16) {
         let (a, bits) = (self.a, if self.flags.m { 8 } else { 16 });
         let product: i32 = match (self.flags.m, self.flags.c) {
@@ -568,7 +534,6 @@ impl El02 {
         self.flags.v = self.d != 0 && self.d != Self::mask(self.flags.m);
     }
 
-    /// A = D:A / value, D = the remainder; signed while carry is set.
     fn divide(&mut self, value: u16) {
         if value == 0 {
             self.a = 0;
@@ -586,7 +551,7 @@ impl El02 {
                 i64::from(self.d as i16) << 16 | low,
                 i64::from(value as i16),
             ),
-            // The original shifts a 32-bit integer, so a dividend from 2^31 up is negative.
+
             (false, false) => (
                 i64::from((u32::from(self.d) << 16 | u32::from(self.a)) as i32),
                 i64::from(value),
@@ -612,7 +577,6 @@ impl El02 {
         self.flags.n = left & i32::from(Self::sign(byte)) != 0;
     }
 
-    /// Shifts and rotates: 0 ASL, 1 ROL, 2 LSR, 3 ROR.
     fn shift(&mut self, kind: u8, value: u16) -> u16 {
         let sign = Self::sign(self.flags.m);
         let carry = self.flags.c;
@@ -641,7 +605,6 @@ impl El02 {
         }
     }
 
-    /// A 16-bit value into the accumulator; B takes the high half when it is 8 bits wide.
     fn set_wide(&mut self, value: u16) {
         self.a = value;
         if self.flags.m {
@@ -654,7 +617,7 @@ impl El02 {
             0x00 => {
                 let device = self.a as u8;
                 if self.mmu_device != device {
-                    // Only one device answers in a slice.
+
                     self.timed_out |= self.device_used;
                     self.mmu_device = device;
                 }
@@ -680,7 +643,6 @@ impl El02 {
         }
     }
 
-    /// The eight accumulator operations, by the opcode's top three bits.
     fn accumulate(&mut self, bus: &mut dyn Bus, op: u8) {
         let (operation, mode) = (op >> 5, op & 0x1F);
         let byte = self.flags.m;
@@ -705,12 +667,11 @@ impl El02 {
         }
     }
 
-    /// Runs one instruction.
     pub fn step(&mut self, bus: &mut dyn Bus) {
         let op = self.fetch(bus) as u8;
         let (m, x) = (self.flags.m, self.flags.x);
         match op {
-            // BIT #: only Z, and the right way round.
+
             0x89 => {
                 let value = self.immediate(bus, m);
                 self.flags.z = value & self.a == 0;
@@ -718,7 +679,7 @@ impl El02 {
             _ if matches!(op & 0x0F, 1 | 3 | 5 | 7 | 9 | 0xD) || op & 0x1F == 0x12 => {
                 self.accumulate(bus, op);
             }
-            // Shifts, DEC and INC on memory.
+
             _ if matches!(op & 0x0F, 6 | 0xE) && !(0x80..0xC0).contains(&op) => {
                 let column = op >> 3 & 1 | op >> 3 & 2;
                 let addr = self.plain_operand(bus, column);
@@ -734,7 +695,7 @@ impl El02 {
                 };
                 self.put(bus, addr, out, m);
             }
-            // MUL and DIV.
+
             0x0F | 0x1F | 0x2F | 0x3F | 0x4F | 0x5F | 0x6F | 0x7F => {
                 let column = [0, 2, 1, 3][usize::from(op >> 4 & 3)];
                 let addr = self.plain_operand(bus, column);
@@ -746,7 +707,7 @@ impl El02 {
                 }
             }
             0x0A | 0x2A | 0x4A | 0x6A => self.a = self.shift(op >> 5, self.a),
-            // Branches.
+
             0x10 => self.branch(bus, !self.flags.n),
             0x30 => self.branch(bus, self.flags.n),
             0x50 => self.branch(bus, !self.flags.v),
@@ -756,7 +717,7 @@ impl El02 {
             0xB0 => self.branch(bus, self.flags.c),
             0xD0 => self.branch(bus, !self.flags.z),
             0xF0 => self.branch(bus, self.flags.z),
-            // Jumps, calls and returns.
+
             0x00 => {
                 self.push(bus, self.pc, false);
                 self.push(bus, u16::from(self.status()), true);
@@ -786,7 +747,7 @@ impl El02 {
                 let at = self.absolute_indexed(bus, self.x);
                 self.pc = self.read_word(bus, at);
             }
-            // Threaded code: NXT, ENT, NXA.
+
             0x02 => {
                 self.pc = self.read_word(bus, u32::from(self.i));
                 self.i = self.i.wrapping_add(2);
@@ -800,7 +761,7 @@ impl El02 {
                 self.a = self.get(bus, u32::from(self.i), m);
                 self.i = self.i.wrapping_add(if m { 1 } else { 2 });
             }
-            // Bit tests.
+
             0x24 | 0x2C | 0x34 | 0x3C => {
                 let column = op >> 3 & 1 | op >> 3 & 2;
                 let addr = self.plain_operand(bus, column);
@@ -821,7 +782,7 @@ impl El02 {
                     self.a &= !value;
                 }
             }
-            // Stores of zero, X and Y.
+
             0x64 | 0x74 | 0x9C | 0x9E => {
                 let column = match op {
                     0x64 => 0,
@@ -843,7 +804,7 @@ impl El02 {
                 };
                 self.put(bus, addr, self.x, x);
             }
-            // Loads of X and Y. N follows the accumulator's width, as the original has it.
+
             0xA0 | 0xA4 | 0xAC | 0xB4 | 0xBC => {
                 self.y = if op == 0xA0 {
                     self.immediate(bus, x)
@@ -876,7 +837,7 @@ impl El02 {
                 };
                 self.compare(register, value, x);
             }
-            // Register increments.
+
             0x1A => self.set_a(self.narrow_m(self.a.wrapping_add(1))),
             0x3A => self.set_a(self.narrow_m(self.a.wrapping_sub(1))),
             0x88 | 0xC8 => {
@@ -889,7 +850,7 @@ impl El02 {
                 self.x = self.narrow_x(self.x.wrapping_add(by));
                 self.nz(self.x);
             }
-            // The stack.
+
             0x08 => self.push(bus, u16::from(self.status()), true),
             0x28 => {
                 let status = self.pop(bus, true);
@@ -929,7 +890,7 @@ impl El02 {
                 let value = self.fetch_word(bus);
                 self.push(bus, value, false);
             }
-            // The return stack.
+
             0x0B => self.push_r(bus, self.i, false),
             0x1B => self.push_r(bus, self.x, x),
             0x4B => self.push_r(bus, self.a, m),
@@ -958,7 +919,7 @@ impl El02 {
                 self.y = self.pop_r(bus, x);
                 self.nz_index(self.y);
             }
-            // Transfers.
+
             0x5C => {
                 self.i = self.x;
                 self.nz_index(self.x);
@@ -1027,7 +988,7 @@ impl El02 {
                     self.a = self.a.swap_bytes();
                 }
             }
-            // Flags and modes.
+
             0x18 => self.flags.c = false,
             0x38 => self.flags.c = true,
             0x58 => self.flags.i = false,
@@ -1056,7 +1017,7 @@ impl El02 {
                     self.y &= 0xFF;
                 }
             }
-            // The machine.
+
             0xCB => self.waiting = true,
             0xDB => {
                 self.cycles = -1;
@@ -1070,9 +1031,6 @@ impl El02 {
         }
     }
 
-    // ---- saving ----
-
-    /// Forgets what only matters while a tick runs, or is meaningless in this mode.
     pub fn settle(&mut self) {
         self.waiting = false;
         self.timed_out = false;
@@ -1121,7 +1079,6 @@ impl El02 {
         nbt.insert("ram".into(), hex(&self.memory));
     }
 
-    /// The saved computer; one just placed when there is no memory in `nbt`.
     pub fn load(nbt: &HashMap<String, String>) -> Self {
         let mut cpu = Self::default();
         let Some(memory) = nbt.get("ram").and_then(|t| unhex(t)) else {

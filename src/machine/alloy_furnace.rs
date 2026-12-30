@@ -1,9 +1,3 @@
-//! Alloy Furnace (`rustpower_2:alloy_furnace`): port of `TileAlloyFurnace`, `ContainerAlloyFurnace`
-//! and `SlotAlloyFurnace`.
-//!
-//! Pure logic. Slots 0..9 are the 3x3 input matrix, slot 9 the fuel, slot 10 the output.
-//! Recipes come from `CraftLib::get_alloy_result`; a smelt takes 200 ticks of burning fuel.
-
 use crate::core::foundation::CraftLib;
 use crate::ItemStack;
 use serde::{Deserialize, Serialize};
@@ -12,16 +6,15 @@ pub const FURNACE_SLOTS: usize = 11;
 pub const INPUT_COUNT: usize = 9;
 pub const FUEL_SLOT: usize = 9;
 pub const OUTPUT_SLOT: usize = 10;
-/// Ticks one smelt takes (`cooktime == 200`).
+
 pub const COOK_TICKS: u32 = 200;
-/// Per-slot stack limit (`c()`).
+
 pub const STACK_LIMIT: u32 = 64;
-/// Screen size of `GuiAlloyFurnace` (`afurnacegui.png`).
+
 pub const GUI_SIZE: [f32; 2] = [176.0, 166.0];
-/// Player inventory origin of `ContainerAlloyFurnace`.
+
 pub const GUI_INVENTORY: [f32; 2] = [8.0, 84.0];
 
-/// Slot positions of `ContainerAlloyFurnace`: 3x3 at (48,17), fuel (17,42), output (141,35).
 pub fn gui_slots() -> Vec<[f32; 2]> {
     let mut slots = Vec::with_capacity(FURNACE_SLOTS);
     for i in 0..3 {
@@ -34,7 +27,6 @@ pub fn gui_slots() -> Vec<[f32; 2]> {
     slots
 }
 
-/// `CoreLib.getBurnTime` (vanilla `TileEntityFurnace.getItemBurnTime`).
 pub fn burn_time(stack: &ItemStack) -> u32 {
     let id = stack
         .item_id
@@ -67,12 +59,10 @@ pub fn burn_time(stack: &ItemStack) -> u32 {
     }
 }
 
-/// Item left behind when a fuel is consumed (`getContainerItem`).
 fn fuel_container(stack: &ItemStack) -> Option<ItemStack> {
     (stack.item_id == "minecraft:lava_bucket").then(|| ItemStack::new("minecraft:bucket", 1))
 }
 
-/// `CoreLib.rotToSide`: side (ForgeDirection ordinal) a rotation 0..3 faces.
 pub fn rot_to_side(r: i32) -> i32 {
     match r {
         0 => 5,
@@ -82,10 +72,9 @@ pub fn rot_to_side(r: i32) -> i32 {
     }
 }
 
-/// `TileAlloyFurnace`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TileAlloyFurnace {
-    /// `Rotation` 0..3.
+
     pub rotation: i32,
     pub contents: [Option<ItemStack>; FURNACE_SLOTS],
     pub total_burn: u32,
@@ -100,12 +89,11 @@ impl Default for TileAlloyFurnace {
     }
 }
 
-/// What the engine must do after a tick.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct TickResult {
-    /// Lit state changed: update the block and its light.
+
     pub lit_changed: bool,
-    /// Contents changed: mark the entity dirty.
+
     pub dirty: bool,
 }
 
@@ -121,12 +109,10 @@ impl TileAlloyFurnace {
         }
     }
 
-    /// `onBlockPlaced`: rotation from the placer's yaw in degrees.
     pub fn rotation_from_yaw(yaw: f32) -> i32 {
         ((yaw * 4.0 / 360.0 + 0.5).floor() as i32) & 3
     }
 
-    /// `canSmelt`.
     pub fn can_smelt(&self, lib: &CraftLib) -> bool {
         let mut grid: Vec<Option<ItemStack>> = self.contents[..INPUT_COUNT].to_vec();
         let Some(res) = lib.get_alloy_result(&mut grid, 0, INPUT_COUNT, false) else {
@@ -144,7 +130,6 @@ impl TileAlloyFurnace {
         }
     }
 
-    /// `smeltItem`.
     pub fn smelt_item(&mut self, lib: &CraftLib) {
         if !self.can_smelt(lib) {
             return;
@@ -158,7 +143,6 @@ impl TileAlloyFurnace {
         }
     }
 
-    /// `n_` / `g`: one server tick.
     pub fn tick(&mut self, lib: &CraftLib) -> TickResult {
         let mut r = TickResult::default();
         let mut burned_out = false;
@@ -210,19 +194,16 @@ impl TileAlloyFurnace {
         r
     }
 
-    /// `getCookScaled`.
     pub fn cook_scaled(&self, n: u32) -> u32 {
         self.cook_time * n / COOK_TICKS
     }
 
-    /// `getBurnScaled`.
     pub fn burn_scaled(&self, n: u32) -> u32 {
         (self.burn_time * n)
             .checked_div(self.total_burn)
             .unwrap_or(0)
     }
 
-    /// `getStartInventorySide(side)`; `side` is the ForgeDirection ordinal (0 down, 1 up, 2..5).
     pub fn start_for_side(&self, side: i32) -> usize {
         if side == 1 {
             return 0;
@@ -237,7 +218,6 @@ impl TileAlloyFurnace {
         }
     }
 
-    /// `getSizeInventorySide(side)`.
     pub fn size_for_side(&self, side: i32) -> usize {
         if side == 1 {
             return INPUT_COUNT;
@@ -246,13 +226,11 @@ impl TileAlloyFurnace {
         usize::from(side == s || side == (s ^ 1))
     }
 
-    /// Slots reachable from a side.
     pub fn slots_for_side(&self, side: i32) -> Vec<usize> {
         let start = self.start_for_side(side);
         (start..start + self.size_for_side(side)).collect()
     }
 
-    /// `a(int, int)`: take up to `n` items from a slot.
     pub fn take(&mut self, slot: usize, n: u32) -> Option<ItemStack> {
         let stack = self.contents.get_mut(slot)?.as_mut()?;
         if stack.count <= n {
@@ -264,7 +242,6 @@ impl TileAlloyFurnace {
         Some(out)
     }
 
-    /// `a(int, ItemStack)`: set a slot, clamping to the stack limit.
     pub fn set(&mut self, slot: usize, stack: Option<ItemStack>) {
         if let Some(cell) = self.contents.get_mut(slot) {
             *cell = stack.map(|mut s| {
@@ -274,7 +251,6 @@ impl TileAlloyFurnace {
         }
     }
 
-    /// `onBlockRemoval`: everything drops.
     pub fn take_all_for_drop(&mut self) -> Vec<ItemStack> {
         self.contents
             .iter_mut()
@@ -283,7 +259,6 @@ impl TileAlloyFurnace {
             .collect()
     }
 
-    /// `SlotAlloyFurnace.a(ist)`: the output slot accepts nothing from the player.
     pub fn slot_accepts(slot: usize, stack: &ItemStack) -> bool {
         if slot == OUTPUT_SLOT {
             return false;
@@ -292,8 +267,6 @@ impl TileAlloyFurnace {
         true
     }
 
-    /// Menu data slots synchronised to the open screen (`ContainerAlloyFurnace`):
-    /// cook time, burn time, total burn.
     pub fn menu_data(&self) -> Vec<i32> {
         vec![
             self.cook_time as i32,
@@ -302,7 +275,6 @@ impl TileAlloyFurnace {
         ]
     }
 
-    /// Load from block entity parts (`items`, `data`, `facing` side 2..=5).
     pub fn from_parts(items: &[Option<ItemStack>], data: &[i32], facing_side: i32) -> Self {
         let rotation = (0..4).find(|&r| rot_to_side(r) == facing_side).unwrap_or(0);
         let mut t = Self::new(rotation);
@@ -317,7 +289,6 @@ impl TileAlloyFurnace {
         t
     }
 
-    /// Write the contents back into a block entity's item list.
     pub fn write_items(&self, items: &mut Vec<Option<ItemStack>>) {
         items.resize(FURNACE_SLOTS.max(items.len()), None);
         for (i, s) in self.contents.iter().enumerate() {
@@ -326,8 +297,6 @@ impl TileAlloyFurnace {
     }
 }
 
-/// `ContainerAlloyFurnace.b(player, slot)`: shift-click destination range
-/// (inventory 11..47 reversed from the furnace; furnace inputs 0..9 from the inventory).
 pub fn quick_move_range(slot: usize) -> (usize, usize, bool) {
     if slot < FURNACE_SLOTS {
         (11, 47, true)
@@ -420,7 +389,7 @@ mod tests {
 
     #[test]
     fn sided_access() {
-        // rotation 0 faces side 5 (east)
+
         let t = TileAlloyFurnace::new(0);
         assert_eq!(t.slots_for_side(1), (0..9).collect::<Vec<_>>());
         assert_eq!(t.slots_for_side(5), vec![9]);
@@ -464,13 +433,13 @@ mod tests {
 
     #[test]
     fn rotation_and_side_mapping() {
-        // rotation 0 -> side 5
+
         assert_eq!(rot_to_side(0), 5);
-        // rotation 1 -> side 3
+
         assert_eq!(rot_to_side(1), 3);
-        // rotation 2 -> side 4
+
         assert_eq!(rot_to_side(2), 4);
-        // rotation 3 -> side 2
+
         assert_eq!(rot_to_side(3), 2);
     }
 }

@@ -1,12 +1,3 @@
-//! Blulectric Engine (`rustpower_2:blulectric_engine`): port of `TileBlueEngine`.
-//!
-//! Mirrors:
-//! - Blutricity consumption at 60V threshold.
-//! - Flywheel energy accumulation up to 512.0 MJ.
-//! - Kinetic power emission into adjacent BuildRust `MjBuffer` at `facing^1` on half-stroke pump tick.
-//! - Pump speed acceleration from 16 down to 4 ticks per half-stroke.
-//! - Redstone on/off switching and chunk reload persistence (`flyw`, `spd`, `ptk`).
-
 use crate::core::foundation::{Packet211TileDesc, PacketError};
 use crate::machine::base::{FrameSupport, MachineFlags, Rotatable, SUBID_TILE_MACHINE};
 use crate::BluePowerConductor;
@@ -15,27 +6,24 @@ use rekkit_core::side::Direction;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// Block ID in `rustpower_2`.
 pub const BLULECTRIC_ENGINE_BLOCK_ID: &str = "rustpower_2:blulectric_engine";
-/// Tile entity name in `GameRegistry`.
+
 pub const BLULECTRIC_ENGINE_TE_NAME: &str = "RPBlueEngine";
 
-/// Maximum energy stored in the internal mechanical flywheel (512.0 MJ).
 pub const FLYWHEEL_CAPACITY_MJ: f64 = 512.0;
-/// Minimum voltage threshold for charging (60.0 V).
+
 pub const MIN_VOLTAGE_THRESHOLD: f64 = 60.0;
-/// Base operational Blutricity draw while active (50.0 W-t).
+
 pub const BASE_POWER_DRAW: f64 = 50.0;
-/// Energy conversion ratio: 1,000 W per 1 MJ.
+
 pub const WATTS_PER_MJ: f64 = 1000.0;
-/// Maximum flywheel charge rate per tick (32.0 MJ).
+
 pub const MAX_CHARGE_RATE_MJ: f64 = 32.0;
-/// Starting pump speed (16 ticks per half-stroke, 32 ticks full cycle).
+
 pub const INITIAL_PUMP_SPEED: u8 = 16;
-/// Maximum pump acceleration (4 ticks per half-stroke, 8 ticks full cycle).
+
 pub const MIN_PUMP_SPEED: u8 = 4;
 
-/// Blulectric Engine state machine (`TileBlueEngine`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TileBlueEngine {
     pub rotation: Direction,
@@ -54,7 +42,7 @@ impl Default for TileBlueEngine {
 }
 
 impl TileBlueEngine {
-    /// Create a new Blulectric Engine facing `rotation`.
+
     pub fn new(rotation: Direction) -> Self {
         Self {
             rotation,
@@ -66,12 +54,10 @@ impl TileBlueEngine {
         }
     }
 
-    /// Facing output direction (`Rotation ^ 1`).
     pub fn output_side(&self) -> Direction {
         self.rotation.opposite()
     }
 
-    /// Available energy above minimum voltage threshold (in Joules / W-t).
     pub fn available_blutricity_energy(&self, v_min: f64) -> f64 {
         if self.conductor.voltage <= v_min {
             0.0
@@ -80,22 +66,17 @@ impl TileBlueEngine {
         }
     }
 
-    /// Draw power (in W-t) from the conductor.
     pub fn draw_power(&mut self, watts: f64) {
         if self.conductor.voltage > 1.0 && watts > 0.0 {
             self.conductor.draw_power(watts);
         }
     }
 
-    /// Advance one tick of engine simulation.
-    ///
-    /// `deliver` is called at half-stroke (`pump_tick == pump_speed`) with `(output_side, available_mj)`
-    /// and should return the amount of MJ accepted by the destination.
     pub fn tick<F>(&mut self, mut deliver: F)
     where
         F: FnMut(Direction, f64) -> f64,
     {
-        // 1. Voltage threshold & charged state latching
+
         if self.conductor.voltage < MIN_VOLTAGE_THRESHOLD {
             if self.flags.charged {
                 self.flags.charged = false;
@@ -112,28 +93,24 @@ impl TileBlueEngine {
             }
         }
 
-        // 2. Active pump cycle and power delivery
         if self.flags.active {
             self.pump_tick = self.pump_tick.saturating_add(1);
 
-            // Half-stroke: deliver mechanical power to adjacent IPowerReceptor / MjBuffer at facing^1
             if self.pump_tick == self.pump_speed {
                 let side = self.output_side();
                 let accepted = deliver(side, self.flywheel);
                 self.flywheel = (self.flywheel - accepted).max(0.0);
             }
 
-            // Full-stroke: complete cycle, accelerate pump speed
             if self.pump_tick >= self.pump_speed * 2 {
                 self.pump_tick = 0;
                 if self.pump_speed > MIN_PUMP_SPEED {
                     self.pump_speed -= 1;
                 }
-                // Transition active state off until re-evaluated next tick
+
                 self.flags.active = self.flags.charged && self.flags.powered;
             }
 
-            // Flywheel energy accumulation: draws up to 32 MJ/tick (1,000 W/MJ)
             if self.flags.powered && self.flywheel < FLYWHEEL_CAPACITY_MJ {
                 let headroom = FLYWHEEL_CAPACITY_MJ - self.flywheel;
                 let energy_pool = 0.002 * self.available_blutricity_energy(MIN_VOLTAGE_THRESHOLD);
@@ -144,14 +121,12 @@ impl TileBlueEngine {
                 }
             }
 
-            // Base operational draw
             self.draw_power(BASE_POWER_DRAW);
         } else {
             self.pump_tick = 0;
         }
     }
 
-    /// Convenience helper to deliver directly into an adjacent `MjBuffer`.
     pub fn tick_into_buffer(&mut self, dest: &mut MjBuffer) {
         self.tick(|_, avail| {
             let space = (dest.capacity_mj - dest.stored_mj).max(0.0);
@@ -160,10 +135,6 @@ impl TileBlueEngine {
             todraw
         });
     }
-
-    // ------------------------------------------------------------------------
-    // NBT Persistence & Packet Descriptors
-    // ------------------------------------------------------------------------
 
     pub fn to_nbt(&self) -> HashMap<String, String> {
         let mut map = HashMap::new();
@@ -308,7 +279,7 @@ mod tests {
     fn test_engine_initialization_and_orientation() {
         let eng = TileBlueEngine::new(Direction::North);
         assert_eq!(eng.rotation, Direction::North);
-        assert_eq!(eng.output_side(), Direction::South); // facing^1
+        assert_eq!(eng.output_side(), Direction::South);
         assert_eq!(eng.pump_speed, 16);
         assert_eq!(eng.pump_tick, 0);
         assert_eq!(eng.flywheel, 0.0);
@@ -323,17 +294,15 @@ mod tests {
 
         let mut dest = MjBuffer::new(1000.0, 100.0, 100.0);
 
-        // Run through full pump cycles and observe flywheel and acceleration
         for _ in 0..100 {
             eng.conductor.voltage = 100.0;
             eng.conductor.charge = 100.0;
             eng.tick_into_buffer(&mut dest);
         }
 
-        // Engine should have accelerated pump speed down towards 4
         assert!(eng.pump_speed < 16);
         assert!(eng.pump_speed >= MIN_PUMP_SPEED);
-        // Dest should have received mechanical power
+
         assert!(dest.stored_mj > 0.0);
     }
 }

@@ -1,73 +1,46 @@
-//! ContainerCPU and GuiCPU for the CPU peripheral (`com.eloraam.redpower.control.ContainerCPU`,
-//! `com.eloraam.redpower.control.GuiCPU`, `TileCPU`).
-//!
-//! Provides DIP switch peripheral bus configuration (Disk ID, Console ID, Bus ID),
-//! hardware control switches (START, HALT, RESET), running status LED indicators,
-//! and 6502 hardware debugger register displays:
-//! Accumulator (A), Index Registers (X, Y), Stack Pointer (SP), Program Counter (PC),
-//! and Status Flags (NV-BDIZC). Supports single-step execution, run/stop toggle,
-//! and reset buttons via packet events (`Packet212GuiEvent`).
-
 use crate::core::foundation::Packet212GuiEvent;
 use crate::Cpu6502;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-// ============================================================================
-// Packet 212 GUI Event IDs & Menu Button Constants
-// ============================================================================
-
-/// Packet 212 GUI Event 1: update `byte0` (Disk ID, 8-bit DIP switch).
 pub const EVENT_SET_DISK_ID: u32 = 1;
-/// Packet 212 GUI Event 2: update `byte1` (Console ID, 8-bit DIP switch).
+
 pub const EVENT_SET_CONSOLE_ID: u32 = 2;
-/// Packet 212 GUI Event 3: update `rbaddr` (CPU Redbus ID, 8-bit DIP switch).
+
 pub const EVENT_SET_BUS_ID: u32 = 3;
-/// Packet 212 GUI Event 4: START button / Warm Boot (`TileCPU.warmBootCPU`).
+
 pub const EVENT_WARM_BOOT: u32 = 4;
-/// Packet 212 GUI Event 5: HALT button / Stop (`TileCPU.haltCPU`).
+
 pub const EVENT_HALT: u32 = 5;
-/// Packet 212 GUI Event 6: RESET button / Cold Boot (`TileCPU.coldBootCPU`).
+
 pub const EVENT_COLD_BOOT: u32 = 6;
-/// Packet 212 GUI Event 7: Single-step instruction debugger execution.
+
 pub const EVENT_STEP: u32 = 7;
-/// Packet 212 GUI Event 8: Run/Stop toggle debugger control.
+
 pub const EVENT_TOGGLE_RUN: u32 = 8;
 
-/// Horizon menu button ID: START button.
 pub const BTN_START: i32 = 4;
-/// Horizon menu button ID: HALT button.
+
 pub const BTN_HALT: i32 = 5;
-/// Horizon menu button ID: RESET button.
+
 pub const BTN_RESET: i32 = 6;
-/// Horizon menu button ID: Single-step button.
+
 pub const BTN_STEP: i32 = 7;
-/// Horizon menu button ID: Run/Stop toggle button.
+
 pub const BTN_TOGGLE_RUN: i32 = 8;
 
-/// Base button ID for Disk ID DIP switches: `BTN_DISK_BIT_BASE + bit` (bit in 0..8).
 pub const BTN_DISK_BIT_BASE: i32 = 100;
-/// Base button ID for Console ID DIP switches: `BTN_CONSOLE_BIT_BASE + bit` (bit in 0..8).
+
 pub const BTN_CONSOLE_BIT_BASE: i32 = 200;
-/// Base button ID for Redbus ID DIP switches: `BTN_BUS_BIT_BASE + bit` (bit in 0..8).
+
 pub const BTN_BUS_BIT_BASE: i32 = 300;
 
-// ============================================================================
-// Layout Constants
-// ============================================================================
-
-/// GuiCPU window width in pixels (`b = 227`).
 pub const GUI_WIDTH: f32 = 227.0;
-/// GuiCPU window height in pixels (`c = 145`).
+
 pub const GUI_HEIGHT: f32 = 145.0;
-/// Texture path for GuiCPU background.
+
 pub const TEXTURE_PATH: &str = "rustpower_2:textures/gui/cpugui.png";
 
-// ============================================================================
-// 6502 Hardware Debugger Registers
-// ============================================================================
-
-/// Hardware debugger registers and status flags for MOS 6502 / 65C816.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CpuRegisters {
     pub a: u8,
@@ -87,54 +60,46 @@ impl Default for CpuRegisters {
             y: 0,
             sp: 0xFD,
             pc: 0x0400,
-            status: 0x20, // Bit 5 (unused) is always 1 in 6502
+            status: 0x20,
             halted: true,
         }
     }
 }
 
 impl CpuRegisters {
-    /// Negative flag (N, bit 7).
+
     pub fn flag_n(&self) -> bool {
         (self.status & 0x80) != 0
     }
 
-    /// Overflow flag (V, bit 6).
     pub fn flag_v(&self) -> bool {
         (self.status & 0x40) != 0
     }
 
-    /// Unused flag (bit 5, always 1 on 6502).
     pub fn flag_unused(&self) -> bool {
         (self.status & 0x20) != 0
     }
 
-    /// Break flag (B, bit 4).
     pub fn flag_b(&self) -> bool {
         (self.status & 0x10) != 0
     }
 
-    /// Decimal mode flag (D, bit 3).
     pub fn flag_d(&self) -> bool {
         (self.status & 0x08) != 0
     }
 
-    /// Interrupt disable flag (I, bit 2).
     pub fn flag_i(&self) -> bool {
         (self.status & 0x04) != 0
     }
 
-    /// Zero flag (Z, bit 1).
     pub fn flag_z(&self) -> bool {
         (self.status & 0x02) != 0
     }
 
-    /// Carry flag (C, bit 0).
     pub fn flag_c(&self) -> bool {
         (self.status & 0x01) != 0
     }
 
-    /// Formats the status flags as `NV-BDIZC` where inactive flags are `-`.
     pub fn format_flags(&self) -> String {
         format!(
             "{}{}{}{}{}{}{}{}",
@@ -174,32 +139,23 @@ impl CpuRegisters {
     }
 }
 
-// ============================================================================
-// ContainerCPU
-// ============================================================================
-
-/// Progress bar field update sent over Minecraft container network (`ContainerCPU.a()`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProgressBarUpdate {
     pub id: i32,
     pub val: i32,
 }
 
-/// Port of `com.eloraam.redpower.control.ContainerCPU`.
-///
-/// Contains peripheral DIP switch settings (Disk ID, Console ID, Bus ID),
-/// execution state, and debugger register mirror. Has 0 inventory slots (custom GUI only).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContainerCPU {
-    /// Disk ID configured by DIP switch 0 (default: 2, `TileCPU.byte0`).
+
     pub byte0: u8,
-    /// Console/Terminal ID configured by DIP switch 1 (default: 1, `TileCPU.byte1`).
+
     pub byte1: u8,
-    /// CPU Redbus address configured by DIP switch 2 (default: 0, `TileCPU.rbaddr`).
+
     pub rbaddr: u8,
-    /// Whether the CPU is currently executing instructions (`TileCPU.isRunning()`).
+
     pub is_running: bool,
-    /// Hardware debugger register states.
+
     pub registers: CpuRegisters,
 }
 
@@ -232,19 +188,14 @@ impl ContainerCPU {
         }
     }
 
-    /// Java: `ContainerCPU.b(yw player)` -> `TileCPU.isUseableByPlayer(player)`.
-    /// Check whether the player is within interaction distance (default 8 blocks / 64 dist_sq).
     pub fn is_useable_by_player(&self, dist_sq: f64) -> bool {
         dist_sq <= 64.0
     }
 
-    /// Java: `ContainerCPU.a(int i)` -> `null`.
-    /// No inventory transfer slots in ContainerCPU.
     pub fn transfer_stack_in_slot(&self, _slot: usize) -> Option<()> {
         None
     }
 
-    /// Sync internal container state from a live `Cpu6502` instance.
     pub fn sync_from_cpu(&mut self, cpu: &Cpu6502) {
         self.registers.a = cpu.a;
         self.registers.x = cpu.x;
@@ -256,7 +207,6 @@ impl ContainerCPU {
         self.is_running = !cpu.halted;
     }
 
-    /// Sync settings and execution state to a live `Cpu6502` instance.
     pub fn sync_to_cpu(&self, cpu: &mut Cpu6502) {
         cpu.a = self.registers.a;
         cpu.x = self.registers.x;
@@ -273,7 +223,6 @@ impl ContainerCPU {
         }
     }
 
-    /// Java: `ContainerCPU.a()`: detect field changes and emit container updates.
     pub fn detect_changes(
         &mut self,
         current_byte0: u8,
@@ -314,7 +263,6 @@ impl ContainerCPU {
         updates
     }
 
-    /// Java: `ContainerCPU.a(int i, int j)`: update progress bar field on client.
     pub fn update_progress_bar(&mut self, i: i32, j: i32) {
         match i {
             0 => self.byte0 = j as u8,
@@ -334,17 +282,6 @@ impl ContainerCPU {
         }
     }
 
-    /// Java: `ContainerCPU.handleGuiEvent(Packet212GuiEvent packet)`.
-    ///
-    /// Handles packet 212 events:
-    /// - 1: set Disk ID (`byte0`)
-    /// - 2: set Console ID (`byte1`)
-    /// - 3: set Bus ID (`rbaddr`)
-    /// - 4: START button / warm boot
-    /// - 5: HALT button / halt
-    /// - 6: RESET button / cold boot
-    /// - 7: single-step execution
-    /// - 8: run/stop toggle
     pub fn handle_gui_event(&mut self, pkt: &Packet212GuiEvent) {
         match pkt.event_id {
             EVENT_SET_DISK_ID => {
@@ -375,7 +312,7 @@ impl ContainerCPU {
                 self.registers.status = 0x20;
             }
             EVENT_STEP => {
-                // Stepping occurs on the CPU instance
+
             }
             EVENT_TOGGLE_RUN => {
                 self.is_running = !self.is_running;
@@ -385,7 +322,6 @@ impl ContainerCPU {
         }
     }
 
-    /// Handles a GUI event directly modifying both container state and live `Cpu6502`.
     pub fn handle_gui_event_on_cpu(&mut self, cpu: &mut Cpu6502, pkt: &Packet212GuiEvent) {
         self.handle_gui_event(pkt);
         match pkt.event_id {
@@ -433,7 +369,6 @@ impl ContainerCPU {
         }
     }
 
-    /// Apply an incoming Horizon menu button click ID (`native_menu_button`).
     pub fn apply_menu_button(&mut self, button_id: i32, mut cpu: Option<&mut Cpu6502>) {
         match button_id {
             BTN_START => {
@@ -510,8 +445,6 @@ impl ContainerCPU {
         }
     }
 
-    /// Encode state into `entity.data` for client sync.
-    /// Format: `[byte0, byte1, rbaddr, is_running, a, x, y, sp, pc, status, halted]`
     pub fn to_data(&self) -> Vec<i32> {
         vec![
             self.byte0 as i32,
@@ -528,7 +461,6 @@ impl ContainerCPU {
         ]
     }
 
-    /// Decode state from `entity.data`.
     pub fn from_data(data: &[i32]) -> Self {
         let g = |idx: usize, def: i32| data.get(idx).copied().unwrap_or(def);
         let byte0 = g(0, 2) as u8;
@@ -553,7 +485,6 @@ impl ContainerCPU {
         }
     }
 
-    /// Serialize persistent settings into TileEntity NBT.
     pub fn write_nbt(&self, nbt: &mut HashMap<String, String>) {
         nbt.insert("byte0".into(), self.byte0.to_string());
         nbt.insert("byte1".into(), self.byte1.to_string());
@@ -568,7 +499,6 @@ impl ContainerCPU {
         nbt.insert("halted".into(), self.registers.halted.to_string());
     }
 
-    /// Restore settings from TileEntity NBT.
     pub fn from_nbt(nbt: &HashMap<String, String>) -> Self {
         let g = |key: &str, def: i32| {
             nbt.get(key)
@@ -604,11 +534,6 @@ impl ContainerCPU {
     }
 }
 
-// ============================================================================
-// GuiCPU Actions and Click Handling
-// ============================================================================
-
-/// Action triggered by interacting with the GuiCPU screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GuiCpuAction {
     SetDiskId {
@@ -651,11 +576,10 @@ pub enum GuiCpuAction {
     },
 }
 
-/// Port of `com.eloraam.redpower.control.GuiCPU`.
 pub struct GuiCPU;
 
 impl GuiCPU {
-    /// Java: `GuiCPU.sendSimple(int n, int m)`: creates a Packet 212 with a single byte payload.
+
     pub fn send_simple(window_id: u8, event_id: u32, val: u8) -> Packet212GuiEvent {
         Packet212GuiEvent {
             window_id,
@@ -664,7 +588,6 @@ impl GuiCPU {
         }
     }
 
-    /// Java: `GuiCPU.sendEvent(int n)`: creates a Packet 212 with a zero payload.
     pub fn send_event(window_id: u8, event_id: u32) -> Packet212GuiEvent {
         Packet212GuiEvent {
             window_id,
@@ -673,13 +596,11 @@ impl GuiCPU {
         }
     }
 
-    /// Java: `GuiCPU.a(int i, int j, int k)`: evaluate mouse click at `(x, y)` relative to GUI top-left.
     pub fn click(at: [f32; 2], byte0: u8, byte1: u8, rbaddr: u8) -> Option<GuiCpuAction> {
         let (x, y) = (at[0], at[1]);
 
-        // DIP Switches row 1 (Disk ID & Console ID, y: 57..=89)
         if (57.0..=89.0).contains(&y) {
-            // Disk ID: 8 switches at x: 14 + n * 12 ..= 26 + n * 12
+
             for n in 0..8u8 {
                 let x0 = 14.0 + (n as f32) * 12.0;
                 let x1 = 26.0 + (n as f32) * 12.0;
@@ -694,7 +615,6 @@ impl GuiCPU {
                 }
             }
 
-            // Console ID: 8 switches at x: 118 + n * 12 ..= 130 + n * 12
             for n in 0..8u8 {
                 let x0 = 118.0 + (n as f32) * 12.0;
                 let x1 = 130.0 + (n as f32) * 12.0;
@@ -710,7 +630,6 @@ impl GuiCPU {
             }
         }
 
-        // DIP Switches row 2 (Redbus ID, y: 101..=133)
         if (101.0..=133.0).contains(&y) {
             for n in 0..8u8 {
                 let x0 = 118.0 + (n as f32) * 12.0;
@@ -727,7 +646,6 @@ impl GuiCPU {
             }
         }
 
-        // Push Buttons (START, HALT, RESET at x: 87..=96)
         if (87.0..=96.0).contains(&x) {
             if (98.0..=107.0).contains(&y) {
                 return Some(GuiCpuAction::Start {
@@ -749,7 +667,6 @@ impl GuiCPU {
             }
         }
 
-        // Hardware Debugger Extra Controls: STEP and RUN/STOP TOGGLE at x: 14..=44
         if (14.0..=44.0).contains(&x) {
             if (98.0..=110.0).contains(&y) {
                 return Some(GuiCpuAction::Step {
@@ -768,7 +685,6 @@ impl GuiCPU {
         None
     }
 
-    /// Evaluates `native_screen_click` for the CPU screen directly from synced entity data.
     pub fn screen_click_button(at: [f32; 2], data: &[i32]) -> Option<i32> {
         let byte0 = data.first().copied().unwrap_or(2) as u8;
         let byte1 = data.get(1).copied().unwrap_or(1) as u8;
@@ -785,19 +701,14 @@ impl GuiCPU {
         })
     }
 
-    /// Positions of status LED in GuiCPU (running: green, halted: red).
     pub fn led_position(is_running: bool) -> (f32, f32) {
         if is_running {
-            (102.0, 99.0) // Green LED
+            (102.0, 99.0)
         } else {
-            (102.0, 112.0) // Red LED
+            (102.0, 112.0)
         }
     }
 }
-
-// ============================================================================
-// Unit Tests
-// ============================================================================
 
 #[cfg(test)]
 mod tests {
@@ -814,7 +725,6 @@ mod tests {
         assert_eq!(regs.status, 0x20);
         assert!(regs.halted);
 
-        // Flags
         assert!(!regs.flag_n());
         assert!(!regs.flag_v());
         assert!(regs.flag_unused());
@@ -838,7 +748,7 @@ mod tests {
         assert!(custom.flag_c());
         assert_eq!(custom.format_flags(), "NV-BDIZC");
 
-        custom.status = 0b10000001; // N and C
+        custom.status = 0b10000001;
         assert_eq!(custom.format_flags(), "N- ----C");
         assert_eq!(custom.format_a(), "A: $00");
         assert_eq!(custom.format_sp(), "SP: $FD");
@@ -878,7 +788,6 @@ mod tests {
         assert_eq!(container.rbaddr, 3);
         assert!(container.is_running);
 
-        // Update progress bar
         container.update_progress_bar(0, 10);
         assert_eq!(container.byte0, 10);
         container.update_progress_bar(1, 12);
@@ -894,34 +803,28 @@ mod tests {
     fn test_container_cpu_packet_events() {
         let mut container = ContainerCPU::default();
 
-        // Event 1: Disk ID
         let p1 = GuiCPU::send_simple(0, EVENT_SET_DISK_ID, 42);
         container.handle_gui_event(&p1);
         assert_eq!(container.byte0, 42);
 
-        // Event 2: Console ID
         let p2 = GuiCPU::send_simple(0, EVENT_SET_CONSOLE_ID, 17);
         container.handle_gui_event(&p2);
         assert_eq!(container.byte1, 17);
 
-        // Event 3: Bus ID
         let p3 = GuiCPU::send_simple(0, EVENT_SET_BUS_ID, 8);
         container.handle_gui_event(&p3);
         assert_eq!(container.rbaddr, 8);
 
-        // Event 4: Warm boot / START
         let p4 = GuiCPU::send_event(0, EVENT_WARM_BOOT);
         container.handle_gui_event(&p4);
         assert!(container.is_running);
         assert!(!container.registers.halted);
 
-        // Event 5: Halt
         let p5 = GuiCPU::send_event(0, EVENT_HALT);
         container.handle_gui_event(&p5);
         assert!(!container.is_running);
         assert!(container.registers.halted);
 
-        // Event 6: Reset / Cold boot
         let p6 = GuiCPU::send_event(0, EVENT_COLD_BOOT);
         container.handle_gui_event(&p6);
         assert!(!container.is_running);
@@ -932,14 +835,13 @@ mod tests {
     #[test]
     fn test_cpu_sync_and_single_step_events() {
         let mut cpu = Cpu6502::new();
-        // Load simple program: LDA #$42, NOP, BRK
+
         cpu.load_program(0x0400, &[0xA9, 0x42, 0xEA, 0x00]);
         let mut container = ContainerCPU::default();
         container.sync_from_cpu(&cpu);
         assert_eq!(container.registers.pc, 0x0400);
         assert_eq!(container.registers.a, 0x00);
 
-        // Single step 1: executes LDA #$42
         let p_step = GuiCPU::send_event(0, EVENT_STEP);
         container.handle_gui_event_on_cpu(&mut cpu, &p_step);
         assert_eq!(cpu.a, 0x42);
@@ -947,12 +849,10 @@ mod tests {
         assert_eq!(cpu.pc, 0x0402);
         assert_eq!(container.registers.pc, 0x0402);
 
-        // Single step 2: executes NOP
         container.handle_gui_event_on_cpu(&mut cpu, &p_step);
         assert_eq!(cpu.pc, 0x0403);
         assert_eq!(container.registers.pc, 0x0403);
 
-        // Single step 3: executes BRK
         container.handle_gui_event_on_cpu(&mut cpu, &p_step);
         assert!(cpu.halted);
         assert!(container.registers.halted);
@@ -960,7 +860,7 @@ mod tests {
 
     #[test]
     fn test_gui_cpu_click_dispatch() {
-        // Disk ID bit 0 click (x: 14..=26, y: 57..=89)
+
         let click1 = GuiCPU::click([20.0, 60.0], 2, 1, 0);
         match click1 {
             Some(GuiCpuAction::SetDiskId {
@@ -970,13 +870,12 @@ mod tests {
                 ..
             }) => {
                 assert_eq!(bit, 0);
-                assert_eq!(new_val, 3); // 2 ^ 1 = 3
+                assert_eq!(new_val, 3);
                 assert_eq!(button_id, BTN_DISK_BIT_BASE);
             }
             _ => panic!("Expected SetDiskId"),
         }
 
-        // Console ID bit 2 click (x: 118 + 2*12 = 142..=154, y: 57..=89)
         let click2 = GuiCPU::click([145.0, 70.0], 2, 1, 0);
         match click2 {
             Some(GuiCpuAction::SetConsoleId {
@@ -986,13 +885,12 @@ mod tests {
                 ..
             }) => {
                 assert_eq!(bit, 2);
-                assert_eq!(new_val, 5); // 1 ^ 4 = 5
+                assert_eq!(new_val, 5);
                 assert_eq!(button_id, BTN_CONSOLE_BIT_BASE + 2);
             }
             _ => panic!("Expected SetConsoleId"),
         }
 
-        // Bus ID bit 1 click (x: 118 + 1*12 = 130..=142, y: 101..=133)
         let click3 = GuiCPU::click([135.0, 110.0], 2, 1, 0);
         match click3 {
             Some(GuiCpuAction::SetBusId {
@@ -1002,13 +900,12 @@ mod tests {
                 ..
             }) => {
                 assert_eq!(bit, 1);
-                assert_eq!(new_val, 2); // 0 ^ 2 = 2
+                assert_eq!(new_val, 2);
                 assert_eq!(button_id, BTN_BUS_BIT_BASE + 1);
             }
             _ => panic!("Expected SetBusId"),
         }
 
-        // START button (x: 87..=96, y: 98..=107)
         let click_start = GuiCPU::click([90.0, 100.0], 2, 1, 0);
         match click_start {
             Some(GuiCpuAction::Start { button_id, .. }) => {
@@ -1017,7 +914,6 @@ mod tests {
             _ => panic!("Expected Start"),
         }
 
-        // HALT button (x: 87..=96, y: 111..=120)
         let click_halt = GuiCPU::click([90.0, 115.0], 2, 1, 0);
         match click_halt {
             Some(GuiCpuAction::Halt { button_id, .. }) => {
@@ -1026,7 +922,6 @@ mod tests {
             _ => panic!("Expected Halt"),
         }
 
-        // RESET button (x: 87..=96, y: 124..=133)
         let click_reset = GuiCPU::click([90.0, 128.0], 2, 1, 0);
         match click_reset {
             Some(GuiCpuAction::Reset { button_id, .. }) => {
@@ -1035,7 +930,6 @@ mod tests {
             _ => panic!("Expected Reset"),
         }
 
-        // STEP button (x: 14..=44, y: 98..=110)
         let click_step = GuiCPU::click([25.0, 105.0], 2, 1, 0);
         match click_step {
             Some(GuiCpuAction::Step { button_id, .. }) => {
@@ -1044,7 +938,6 @@ mod tests {
             _ => panic!("Expected Step"),
         }
 
-        // Outside clicks
         assert_eq!(GuiCPU::click([0.0, 0.0], 2, 1, 0), None);
     }
 
@@ -1059,17 +952,14 @@ mod tests {
         cpu.halt();
         assert!(cpu.halted);
 
-        // Apply START button
         container.apply_menu_button(BTN_START, Some(&mut cpu));
         assert!(container.is_running);
         assert!(!cpu.halted);
 
-        // Apply HALT button
         container.apply_menu_button(BTN_HALT, Some(&mut cpu));
         assert!(!container.is_running);
         assert!(cpu.halted);
 
-        // Apply Disk bit 0 button
         container.apply_menu_button(BTN_DISK_BIT_BASE, Some(&mut cpu));
         assert_eq!(container.byte0, 3);
         assert_eq!(cpu.ram[0], 3);

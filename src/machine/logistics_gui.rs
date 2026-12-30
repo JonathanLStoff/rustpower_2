@@ -1,13 +1,8 @@
-//! Retriever and Regulator GUI layout and button logic
-//! (`ContainerRetriever`/`GuiRetriever`, `ContainerRegulator`/`GuiRegulator`).
-
-/// Menu button IDs sent by `native_screen_click`.
 pub const BTN_COLOR_NEXT: i32 = 1;
 pub const BTN_COLOR_PREV: i32 = 2;
 pub const BTN_MODE_NEXT: i32 = 3;
 pub const BTN_MODE_PREV: i32 = 4;
 
-/// Screen layout: size, slot positions, player inventory origin.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Layout {
     pub size: [f32; 2],
@@ -15,7 +10,6 @@ pub struct Layout {
     pub inventory: [f32; 2],
 }
 
-/// `ContainerRetriever`: 3x3 filter grid at (62,17), inventory at (8,84).
 pub fn retriever_layout() -> Layout {
     let mut slots = Vec::new();
     for i in 0..3 {
@@ -30,7 +24,6 @@ pub fn retriever_layout() -> Layout {
     }
 }
 
-/// `ContainerRegulator`: three 3x3 blocks (template, buffer, excess) 72px apart; inventory at (26,86).
 pub fn regulator_layout() -> Layout {
     let mut slots = Vec::new();
     for k in 0..3 {
@@ -50,7 +43,6 @@ pub fn regulator_layout() -> Layout {
     }
 }
 
-/// `GuiRetriever.a(int,int,int)`: colour square x118..129, mode x45..58, both y55..66.
 pub fn retriever_click(at: [f32; 2], right: bool) -> Option<i32> {
     let (x, y) = (at[0], at[1]);
     if !(55.0..=66.0).contains(&y) {
@@ -69,7 +61,6 @@ pub fn retriever_click(at: [f32; 2], right: bool) -> Option<i32> {
     None
 }
 
-/// `GuiRegulator.a(int,int,int)`: x136..147; colour y56..67, mode y19..32.
 pub fn regulator_click(at: [f32; 2], right: bool) -> Option<i32> {
     let (x, y) = (at[0], at[1]);
     if !(136.0..=147.0).contains(&x) {
@@ -88,7 +79,6 @@ pub fn regulator_click(at: [f32; 2], right: bool) -> Option<i32> {
     None
 }
 
-/// Apply a button to `(color, mode)`: colour wraps 0..=16, mode wraps 0..=1.
 pub fn apply_button(color: i32, mode: i32, id: i32) -> (i32, i32) {
     match id {
         BTN_COLOR_NEXT => ((color + 1).rem_euclid(17), mode),

@@ -1,5 +1,3 @@
-//! RustPower 2 Control subsystem (6502 microprocessor peripheral, backplane, terminal).
-
 pub mod backplane;
 pub mod cpu;
 pub mod cpu_gui;

@@ -1,29 +1,19 @@
-//! Wool Card (`rustpower_2:wool_card`): port of `ItemWoolCard`.
-//!
-//! Features:
-//! - Teases wool blocks back into 4 string (`minecraft:string`).
-//! - Retained as a crafting container item, losing 1 point of durability per craft.
-//! - Max durability: 63 uses.
-
 use crate::ItemStack;
 
-/// Canonical item identifier for the Wool Card.
 pub const WOOL_CARD_ID: &str = "rustpower_2:wool_card";
-/// Durability limit of the Wool Card (63 uses).
+
 pub const WOOL_CARD_DURABILITY: u16 = 63;
-/// String yield per teased wool block.
+
 pub const STRING_PER_WOOL: u32 = 4;
 
-/// Result of crafting a wool block with a wool card.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WoolCardCraftResult {
-    /// 4 string produced from teasing.
+
     pub string_output: ItemStack,
-    /// Damaged wool card returned to crafting grid, or None if broken.
+
     pub remainder_card: Option<ItemStack>,
 }
 
-/// Checks if an item ID represents a wool block.
 pub fn is_wool_block(item_id: &str) -> bool {
     let lower = item_id
         .strip_prefix("minecraft:")
@@ -32,7 +22,6 @@ pub fn is_wool_block(item_id: &str) -> bool {
     lower == "wool" || lower.ends_with("_wool")
 }
 
-/// Crafts 1 wool block using a Wool Card.
 pub fn tease_wool(card: &ItemStack, wool: &ItemStack) -> Option<WoolCardCraftResult> {
     if card.item_id != WOOL_CARD_ID || !is_wool_block(&wool.item_id) {
         return None;
@@ -79,7 +68,7 @@ mod tests {
 
         let res = tease_wool(&card, &wool).expect("should craft");
         assert_eq!(res.string_output.count, 4);
-        assert!(res.remainder_card.is_none()); // Broken at 63 uses
+        assert!(res.remainder_card.is_none());
     }
 
     #[test]

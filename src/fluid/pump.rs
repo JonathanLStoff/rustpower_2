@@ -1,14 +1,8 @@
-//! Blulectric fluid pump (`rustpower_2:pump`): port of `TilePump` (machine panel meta 1).
-//!
-//! Generates +1000 outlet pressure and -1000 inlet suction across attached fluid pipes,
-//! consuming blutricity (endpoint conductor, >= 60.0V required to charge).
-
 use crate::core::math::rot_to_side;
 use crate::machine::pipe::{FluidBuffer, PIPE_MAX_LEVEL};
 use crate::BluePowerConductor;
 use serde::{Deserialize, Serialize};
 
-/// TilePump domain model.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TilePump {
     pub rotation: i32,
@@ -22,7 +16,7 @@ pub struct TilePump {
 }
 
 impl TilePump {
-    /// Creates a new `TilePump` with the given rotation (0..4).
+
     pub fn new(rotation: i32) -> Self {
         Self {
             rotation,
@@ -36,19 +30,14 @@ impl TilePump {
         }
     }
 
-    /// `getPipeConnectableSides`: sides where fluid pipes connect.
-    /// Bitmask of directions.
     pub fn pipe_connectable_sides(&self) -> u32 {
         12 << (((self.rotation ^ 1) & 1) << 1)
     }
 
-    /// `getPipeFlangeSides`: flange sides matching connectable sides.
     pub fn pipe_flange_sides(&self) -> u32 {
         12 << (((self.rotation ^ 1) & 1) << 1)
     }
 
-    /// Pressure at the given side.
-    /// Outlet is +1000, inlet is -1000 when active; otherwise 0.
     pub fn pipe_pressure(&self, side: i32) -> i32 {
         let rt = rot_to_side(self.rotation);
         if !self.active {
@@ -62,7 +51,6 @@ impl TilePump {
         }
     }
 
-    /// Retrieves fluid buffer for side: outlet buffer at `rt`, inlet buffer at `rt ^ 1`.
     pub fn pipe_buffer(&self, side: i32) -> Option<&FluidBuffer> {
         let rt = rot_to_side(self.rotation);
         if side == rt {
@@ -74,7 +62,6 @@ impl TilePump {
         }
     }
 
-    /// Retrieves mutable fluid buffer for side.
     pub fn pipe_buffer_mut(&mut self, side: i32) -> Option<&mut FluidBuffer> {
         let rt = rot_to_side(self.rotation);
         if side == rt {
@@ -86,7 +73,6 @@ impl TilePump {
         }
     }
 
-    /// Moves fluid from `inbuf` to `outbuf`.
     pub fn pump_fluid(&mut self) {
         if self.inbuf.fluid_type != 0 {
             let max_out = (PIPE_MAX_LEVEL - self.outbuf.level).max(0);
@@ -102,7 +88,6 @@ impl TilePump {
         }
     }
 
-    /// Tick logic corresponding to Java `TilePump#g()`.
     pub fn tick(&mut self) {
         if self.active {
             self.pump_tick = self.pump_tick.wrapping_add(1);
@@ -139,7 +124,7 @@ mod tests {
 
     #[test]
     fn test_pump_pressure_and_sides() {
-        let mut pump = TilePump::new(0); // rot_to_side(0) == 5 (East), inlet is 4 (West)
+        let mut pump = TilePump::new(0);
         assert_eq!(pump.pipe_pressure(5), 0);
         assert_eq!(pump.pipe_pressure(4), 0);
 
@@ -152,7 +137,7 @@ mod tests {
 
     #[test]
     fn test_pump_fluid_transfer() {
-        let mut pump = TilePump::new(1); // rot_to_side(1) == 3
+        let mut pump = TilePump::new(1);
         pump.inbuf.fluid_type = 1;
         pump.inbuf.level = 500;
 
@@ -165,14 +150,13 @@ mod tests {
     #[test]
     fn test_pump_power_cycle_and_persistence() {
         let mut pump = TilePump::new(2);
-        pump.cond.add_charge(400.0); // 100.0V on 4.0F
+        pump.cond.add_charge(400.0);
         pump.powered = true;
 
         pump.tick();
         assert!(pump.charged);
         assert!(pump.active);
 
-        // Advance to tick 8
         pump.inbuf.fluid_type = 2;
         pump.inbuf.level = 200;
         for _ in 0..8 {
@@ -181,7 +165,6 @@ mod tests {
         assert_eq!(pump.pump_tick, 8);
         assert_eq!(pump.outbuf.delta, 200);
 
-        // Serialization roundtrip
         let json = serde_json::to_string(&pump).expect("serialize pump");
         let restored: TilePump = serde_json::from_str(&json).expect("deserialize pump");
         assert_eq!(restored.rotation, 2);

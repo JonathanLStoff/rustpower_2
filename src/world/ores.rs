@@ -1,9 +1,3 @@
-//! Ores and mineral storage blocks.
-//!
-//! Java reference: `eloraam/world/{BlockCustomOre,BlockStorage,WorldGenCustomOre}.java`
-//! and `RedPowerWorld#GenerateSurface`. Pure logic: randomness is passed in as closures.
-
-/// The eight ore variants of `BlockCustomOre` (meta 0..=7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ore {
     Ruby,
@@ -27,14 +21,12 @@ pub const ALL_ORES: [Ore; 8] = [
     Ore::Nikolite,
 ];
 
-/// Ore hardness (`BlockCustomOre#getHardness`) and blast resistance.
 pub const ORE_HARDNESS: f32 = 3.0;
 pub const ORE_RESISTANCE: f32 = 5.0;
-/// Storage block hardness and resistance (`BlockStorage` ctor).
+
 pub const STORAGE_HARDNESS: f32 = 5.0;
 pub const STORAGE_RESISTANCE: f32 = 10.0;
 
-/// Per-ore world generation: clusters per chunk, vein size, Y range `0..y_range`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OreGen {
     pub clusters: u32,
@@ -61,7 +53,7 @@ impl Ore {
             Self::Nikolite => "rustpower_2:ore_nikolite",
         }
     }
-    /// Item dropped, or `None` when the ore block drops itself.
+
     pub fn drop_item(self) -> Option<&'static str> {
         match self {
             Self::Ruby => Some("rustpower_2:ruby"),
@@ -71,7 +63,7 @@ impl Ore {
             _ => None,
         }
     }
-    /// Smelting result for ores that smelt.
+
     pub fn smelts_to(self) -> Option<&'static str> {
         match self {
             Self::Silver => Some("rustpower_2:silver_ingot"),
@@ -81,7 +73,7 @@ impl Ore {
             _ => None,
         }
     }
-    /// Pickaxe harvest level (0 wood, 1 stone, 2 iron).
+
     pub fn harvest_level(self) -> u8 {
         match self {
             Self::Silver => 1,
@@ -104,7 +96,7 @@ impl Ore {
             y_range,
         }
     }
-    /// Experience dropped when mined, as an inclusive range (spec section 5).
+
     pub fn xp_range(self) -> (u32, u32) {
         match self {
             Self::Ruby | Self::GreenSapphire | Self::Sapphire => (3, 7),
@@ -112,17 +104,16 @@ impl Ore {
             _ => (0, 0),
         }
     }
-    /// The ore whose block is `id`.
+
     pub fn of(id: &str) -> Option<Self> {
         ALL_ORES.into_iter().find(|o| o.block_id() == id)
     }
-    /// The experience it gives when broken for its gems; none when silk touch takes the ore
-    /// itself. `rng(n)` returns `0..n`.
+
     pub fn experience(self, rng: &mut dyn FnMut(u32) -> u32) -> u32 {
         let (min, max) = self.xp_range();
         min + rng(max - min + 1)
     }
-    /// Drop count (`BlockCustomOre#quantityDropped`); `rng(n)` returns `0..n`.
+
     pub fn quantity_dropped(self, fortune: u32, rng: &mut dyn FnMut(u32) -> u32) -> u32 {
         match self {
             Self::Nikolite => 4 + rng(2) + rng(fortune + 1),
@@ -135,7 +126,6 @@ impl Ore {
     }
 }
 
-/// The six mineral and metal storage blocks of `BlockStorage` (meta 0..=5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StorageBlock {
     Ruby,
@@ -191,12 +181,8 @@ impl StorageBlock {
     }
 }
 
-/// Block-compress recipe: 9 gems -> 1 block; and 1 block -> 9 gems.
 pub const GEMS_PER_BLOCK: u32 = 9;
 
-/// Which stone positions an ore vein replaces: a position is placed only inside stone.
-/// Returns the block positions of one vein (`WorldGenCustomOre#a`), starting at `(x, y, z)`.
-/// `rng_f` yields a float in `[0,1)`, `rng_n(n)` an int in `0..n`.
 pub fn vein_positions(
     size: u32,
     x: i32,
@@ -246,8 +232,6 @@ pub fn vein_positions(
     out
 }
 
-/// Origins `(x, y, z)` of every vein attempted for `ore` in a chunk at block origin
-/// `(chunk_x, chunk_z)` (`RedPowerWorld#GenerateSurface`).
 pub fn vein_origins(
     ore: Ore,
     chunk_x: i32,

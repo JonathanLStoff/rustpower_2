@@ -1,6 +1,3 @@
-//! Each machine's item slots: what automation reaches from each face, and its menu.
-//! Ported from the 26.3 bundle's container table.
-
 use mod_api::ModContainer;
 
 #[rustfmt::skip]
@@ -16,7 +13,7 @@ pub fn container(block: &str) -> Option<ModContainer> {
                 menu: Some("rustpower_2:generic_9x3".into()),
                 inputs,
                 outputs: result.clone(),
-                // Face order: Down, Up, North, South, West, East
+
                 faces: [
                     result,
                     matrix,
@@ -177,8 +174,7 @@ pub fn container(block: &str) -> Option<ModContainer> {
                 faces: std::array::from_fn(|_| slots.clone()),
             })
         }
-        // Screens without slots: the menu only carries their data and buttons. The disk drive's
-        // first slot holds its disk, which only a click on the block moves.
+
         "rustpower_2:counter"
         | "rustpower_2:cpu"
         | "rustpower_2:disk_drive"

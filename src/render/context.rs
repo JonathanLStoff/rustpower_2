@@ -1,15 +1,8 @@
-//! Sub-voxel matrix transformation, texture rotation, and smooth ambient occlusion lighting.
-//!
-//! Direct port of `com.eloraam.redpower.core.RenderContext`.
-
 use super::lib::RenderVertex;
 use crate::core::math::{orient_matrix, Matrix3};
 use crate::core::model_loader::{RenderModel, TexVertex};
 use crate::core::spatial::Vector3;
 
-/// Standard texture rotation and mapping table for all 24 orientations + 2 extensions.
-///
-/// Ports `RenderContext.texRotTable`.
 pub const TEX_ROT_TABLE: [[i32; 9]; 26] = [
     [0, 1, 2, 3, 4, 5, 0, 112347, 0],
     [0, 1, 4, 5, 3, 2, 45, 112320, 27],
@@ -35,12 +28,11 @@ pub const TEX_ROT_TABLE: [[i32; 9]; 26] = [
     [3, 2, 4, 5, 1, 0, 187739, 27, 112320],
     [5, 4, 3, 2, 1, 0, 114011, 110619, 1728],
     [2, 3, 5, 4, 1, 0, 224603, 27, 112320],
-    // Padding entries matching Java array length 26
+
     [0, 1, 2, 3, 4, 5, 0, 0, 0],
     [0, 1, 2, 3, 4, 5, 0, 0, 0],
 ];
 
-/// Blend 4 packed light values matching `RenderContext.blendLight`.
 pub fn blend_light(i: i32, mut j: i32, mut k: i32, mut l: i32) -> i32 {
     if j == 0 {
         j = i;
@@ -54,9 +46,6 @@ pub fn blend_light(i: i32, mut j: i32, mut k: i32, mut l: i32) -> i32 {
     ((i + j + k + l) >> 2) & 0x00FF00FF
 }
 
-/// Dynamic sub-voxel geometry transformation and lighting context.
-///
-/// Directly ports `com.eloraam.redpower.core.RenderContext`.
 #[derive(Debug, Clone)]
 pub struct RenderContext {
     pub basis: Matrix3,
@@ -1122,8 +1111,6 @@ impl RenderContext {
         }
     }
 
-    /// Calculate normal vector for face `i` matching Java `useNormal` logic:
-    /// `(v1 - v0) x (v2 - v0)` normalized.
     pub fn calculate_face_normal(&self, face_idx: usize) -> Option<Vector3> {
         let quad = self.corner_list.get(face_idx)?;
         let v0 = self.vertex_list.get(quad[0].vtx as usize)?;
@@ -1137,7 +1124,6 @@ impl RenderContext {
         Some(normal)
     }
 
-    /// Produce rendered vertices for all active faces.
     pub fn build_face_vertices(&self, sides: i32) -> Vec<RenderVertex> {
         let mut vertices = Vec::new();
         for i in 0..self.corner_list.len() {

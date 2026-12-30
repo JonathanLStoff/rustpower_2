@@ -1,6 +1,3 @@
-//! Covers that share a block (`TileCovered`). A lone cover is its own block; a second one in the
-//! same space turns it into `rustpower_2:microblock`, whose block entity holds them all.
-
 use super::{bridge, world};
 use crate::{Entity, Game, Stack, game};
 use mod_api::{
@@ -13,10 +10,9 @@ use rp2::core::multipart::TileCovered;
 use rp2::core::traits::Coverable;
 
 pub const SHARED: &str = "rustpower_2:microblock";
-/// Said by the block's state, so its model shows the plate only when it holds no covers.
+
 const HOLDS: &str = "shared";
 
-/// The covers a saved compound holds, under the original's keys.
 pub fn read(nbt: &Compound) -> TileCovered {
     let Some(Tag::Int(mask)) = nbt.get(&"cvm".into()) else {
         return TileCovered::default();
@@ -36,7 +32,6 @@ fn write(tile: &TileCovered) -> Compound {
     nbt
 }
 
-/// The covers in the block at `pos`; None when it is no cover.
 fn held(game: &Game, pos: [i32; 3]) -> Option<TileCovered> {
     let block = game.native_block(pos);
     if block == SHARED {
@@ -52,7 +47,7 @@ fn put(game: &mut Game, pos: [i32; 3], tile: &TileCovered) -> bool {
     if (tile.block_empty() || alone.is_some())
         && let Some(entity) = game.host.block_entity(game.level, pos)
     {
-        // Its removal scatters what it still holds.
+
         let _ = entity.replace_data(game.host, write(&TileCovered::default()));
     }
     if tile.block_empty() {
@@ -84,16 +79,14 @@ fn put(game: &mut Game, pos: [i32; 3], tile: &TileCovered) -> bool {
     true
 }
 
-/// What a click with a cover does.
 pub enum Placed {
-    /// The game's own placement does the same.
+
     Vanilla,
     Done,
-    /// The original puts no cover there.
+
     Refused,
 }
 
-/// A right click on `pos` with a cover: into the space clicked when it has room, else beside it.
 pub fn place(
     game: &mut Game,
     stack: &Stack,
@@ -118,7 +111,7 @@ pub fn place(
         None => world::is_air(&game.native_block(at)),
     };
     let Some(spot) = get_placement(&click, damage, &fits) else {
-        // Grass, water and the like: the game knows what it may replace.
+
         let beside = std::array::from_fn(|i| pos[i] + face[i]);
         let solid = held(game, pos).is_some() || held(game, beside).is_some();
         return Some(if solid {
@@ -144,7 +137,6 @@ pub fn place(
     Some(Placed::Done)
 }
 
-/// A player breaks the cover they look at; the others stay. False when there is none to take.
 pub fn take(game: &mut Game, pos: [i32; 3]) -> bool {
     let Some((mut tile, [eye, view])) = held(game, pos).zip(game.sight()) else {
         return false;
@@ -163,7 +155,6 @@ pub fn take(game: &mut Game, pos: [i32; 3]) -> bool {
     true
 }
 
-/// Every cover of a saved shared block, for the breaks no player makes.
 fn contents(nbt: &Compound) -> Vec<Stack> {
     let tile = read(nbt);
     covers::parts(&tile)
@@ -171,7 +162,6 @@ fn contents(nbt: &Compound) -> Vec<Stack> {
         .collect()
 }
 
-/// The covers as engine stacks, for a hook whose host cannot look an item up.
 pub fn drops(nbt: &Compound) -> Vec<ItemStack> {
     let stacks = contents(nbt);
     let known = |s: &Stack| game::build(game::known_key(&s.item)?, s);
@@ -187,12 +177,10 @@ fn one(item: String) -> Stack {
     }
 }
 
-/// What the client needs to draw them.
 pub fn sent(entity: &Entity) -> Compound {
     write(&read(&entity.nbt))
 }
 
-/// Draws each cover as its item's model, which lies on the floor, turned onto its face.
 pub fn draw(host: &dyn ClientHost, nbt: &Compound, draw: &mut (dyn BlockEntityDrawContext + '_)) {
     let tile = read(nbt);
     for (slot, cov) in covers::parts(&tile) {

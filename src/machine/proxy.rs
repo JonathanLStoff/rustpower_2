@@ -1,12 +1,5 @@
-//! Machine proxy registration for RustPower 2 (`rustpower_2`).
-//!
-//! Mirrors `MachineProxy` (GUI id -> tile/container/screen) and
-//! `MachineProxyClient#registerRenderers` (block meta -> renderer, special
-//! tile renderers). Pure data tables; the engine glue reads them.
-
 use super::base::{Machine2Kind, MachineKind, MachinePanelKind};
 
-/// GUI ids handled by `MachineProxy#getClientGuiElement` / `getServerGuiElement`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum GuiId {
@@ -48,7 +41,6 @@ impl GuiId {
         Self::Manager,
     ];
 
-    /// Unknown ids yield `None` (Java returns null).
     pub const fn from_id(id: u8) -> Option<Self> {
         if id >= 1 && id <= 16 {
             Some(Self::ALL[(id - 1) as usize])
@@ -61,7 +53,6 @@ impl GuiId {
         self as u8
     }
 
-    /// The GUI opened by a `BlockMachine` meta, where the original has one.
     pub const fn for_machine(kind: MachineKind) -> Option<Self> {
         Some(match kind {
             MachineKind::Deployer => Self::Deployer,
@@ -87,7 +78,6 @@ impl GuiId {
     }
 }
 
-/// Renderer classes bound in `registerRenderers`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RendererKind {
     Machine,
@@ -114,7 +104,6 @@ pub enum RendererKind {
     RedstoneTube,
 }
 
-/// Renderer for a `BlockMachine` meta (0..15).
 pub const fn machine_renderer(kind: MachineKind) -> RendererKind {
     match kind {
         MachineKind::BlockBreaker => RendererKind::Breaker,
@@ -126,12 +115,10 @@ pub const fn machine_renderer(kind: MachineKind) -> RendererKind {
     }
 }
 
-/// Renderer for `BlockMachine2` metas (both use `RenderMachine2`).
 pub const fn machine2_renderer(_kind: Machine2Kind) -> RendererKind {
     RendererKind::Machine2
 }
 
-/// Renderer for a `BlockMachinePanel` meta.
 pub const fn panel_renderer(kind: MachinePanelKind) -> RendererKind {
     match kind {
         MachinePanelKind::SolarPanel => RendererKind::SolarPanel,
@@ -142,7 +129,6 @@ pub const fn panel_renderer(kind: MachinePanelKind) -> RendererKind {
     }
 }
 
-/// Renderer for a `BlockAppliance` meta (`None` where none is registered).
 pub const fn appliance_renderer(meta: u8) -> Option<RendererKind> {
     match meta {
         1 | 4 => Some(RendererKind::BlueFurnace),
@@ -152,7 +138,6 @@ pub const fn appliance_renderer(meta: u8) -> Option<RendererKind> {
     }
 }
 
-/// Renderer for a `BlockFrame` meta (0..3).
 pub const fn frame_renderer(meta: u8) -> Option<RendererKind> {
     match meta {
         0 => Some(RendererKind::Frame),
@@ -163,7 +148,6 @@ pub const fn frame_renderer(meta: u8) -> Option<RendererKind> {
     }
 }
 
-/// "High" renderer for a `BlockMicro` meta (pipes and tubes, metas 7..11).
 pub const fn micro_high_renderer(meta: u8) -> Option<RendererKind> {
     match meta {
         7 => Some(RendererKind::Pipe),
@@ -173,7 +157,6 @@ pub const fn micro_high_renderer(meta: u8) -> Option<RendererKind> {
     }
 }
 
-/// Animated texture bindings from `registerRenderers`: (slot, first-frame set).
 pub const TEXTURE_ANIMS: [(u32, u32, [u32; 4]); 2] = [
     (239, 2, [146, 147, 148, 149]),
     (255, 2, [151, 152, 153, 154]),

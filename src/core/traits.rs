@@ -1,32 +1,22 @@
-//! RustPower 2 core traits and the VLC packet codec.
-//!
-//! Ports the `eloraam.core` interfaces (`IConnectable`, `ICoverable`, `IMultipart`, `IRotatable`,
-//! `IPaintable`, `IFrameSupport`, `IPipeConnectable`, `ITubeConnectable`, `IHandlePackets`,
-//! `IHandleGuiEvent`), `CoreLib.compareItemStack`, and `PacketVLC` / `Packet211TileDesc` /
-//! `Packet212GuiEvent`.
-
 use rekkit_core::inventory::ItemStack;
 use std::cmp::Ordering;
 use std::io;
 
-/// Wire connection queries.
 pub trait Connectable {
     fn connectable_mask(&self) -> u32;
     fn connect_class(&self, side: i32) -> i32;
     fn corner_power_mode(&self) -> i32;
 }
 
-/// Cover slots on a multipart tile.
 pub trait Coverable {
     fn can_add_cover(&self, side: i32, cover: i32) -> bool;
     fn try_add_cover(&mut self, side: i32, cover: i32) -> bool;
-    /// Removed cover id, or -1 when none.
+
     fn try_remove_cover(&mut self, side: i32) -> i32;
     fn cover(&self, side: i32) -> i32;
     fn cover_mask(&self) -> u32;
 }
 
-/// A multipart tile; harvesting yields the dropped item stacks.
 pub trait Multipart {
     fn is_side_solid(&self, side: i32) -> bool;
     fn is_side_normal(&self, side: i32) -> bool;
@@ -43,7 +33,6 @@ pub trait Paintable {
     fn try_paint(&mut self, part: i32, side: i32, color: i32) -> bool;
 }
 
-/// Frame-carried tiles serialise to a byte packet and react to frame moves.
 pub trait FrameSupport {
     fn frame_packet(&self) -> Vec<u8>;
     fn handle_frame_packet(&mut self, data: &[u8]) -> io::Result<()>;
@@ -75,7 +64,6 @@ pub trait HandleGuiEvent {
     fn handle_gui_event(&mut self, pkt: &Packet212GuiEvent);
 }
 
-/// `CoreLib.compareItemStack`: by item id, then by damage only when the item has subtypes.
 pub fn compare_item_stack(a: &ItemStack, b: &ItemStack, has_subtypes: bool) -> Ordering {
     match a.item_id.cmp(&b.item_id) {
         Ordering::Equal if has_subtypes => a.damage.cmp(&b.damage),
@@ -83,10 +71,6 @@ pub fn compare_item_stack(a: &ItemStack, b: &ItemStack, has_subtypes: bool) -> O
         o => o,
     }
 }
-
-// ---------------------------------------------------------------------------
-// Variable-length-coded packet body
-// ---------------------------------------------------------------------------
 
 pub fn write_uvlc(out: &mut Vec<u8>, mut l: u64) {
     loop {
@@ -115,7 +99,6 @@ fn eof() -> io::Error {
     io::Error::new(io::ErrorKind::UnexpectedEof, "Not enough data")
 }
 
-/// Read cursor over a packet body (`PacketVLC` input side).
 #[derive(Debug, Clone, Default)]
 pub struct VlcReader {
     data: Vec<u8>,
@@ -173,7 +156,6 @@ impl VlcReader {
     }
 }
 
-/// Body writer shared by both packet kinds.
 #[derive(Debug, Clone, Default)]
 pub struct VlcBody(pub Vec<u8>);
 
@@ -195,7 +177,6 @@ impl VlcBody {
 
 const MAX_BODY: usize = 65535;
 
-/// Packet 211: tile description for the block at (x, y, z).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Packet211TileDesc {
     pub sub_id: u8,
@@ -241,7 +222,6 @@ impl Packet211TileDesc {
     }
 }
 
-/// Packet 212: GUI event for an open window.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Packet212GuiEvent {
     pub window_id: u8,

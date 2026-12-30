@@ -1,7 +1,3 @@
-//! What a vanilla container at the end of a tube takes, by its block: enough to choose a way
-//! without putting anything in.
-
-/// Whether every slot of `block` takes any item.
 pub fn takes_anything(block: &str) -> bool {
     let Some(name) = block.strip_prefix("minecraft:") else {
         return false;
@@ -14,8 +10,6 @@ pub fn takes_anything(block: &str) -> bool {
         || name.ends_with("_shelf")
 }
 
-/// Whether `block` takes `item`, for blocks where putting one in to see would show: a jukebox
-/// would play. None for any other.
 pub fn takes(block: &str, item: &str) -> Option<bool> {
     let item = item.strip_prefix("minecraft:").unwrap_or(item);
     match block.strip_prefix("minecraft:")? {

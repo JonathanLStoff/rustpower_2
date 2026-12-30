@@ -1,5 +1,3 @@
-//! RustPower 2 sub-voxel transformation, procedural meshes, and model rendering engine.
-
 pub mod blades;
 pub mod context;
 pub mod covers;
@@ -34,7 +32,7 @@ mod tests {
         ctx.calc_bounds();
 
         assert_eq!(ctx.vertex_list.len(), 8);
-        // Without rotation and offset, box corners span 10.0..11.0, 20.0..21.0, 30.0..31.0
+
         assert_eq!(ctx.vertex_list[0], Vector3::new(11.0, 21.0, 30.0));
         assert_eq!(ctx.vertex_list[1], Vector3::new(10.0, 21.0, 30.0));
         assert_eq!(ctx.vertex_list[6], Vector3::new(10.0, 20.0, 31.0));
@@ -44,11 +42,10 @@ mod tests {
     fn test_uv_mapping_and_exact_coordinates() {
         let mut ctx = RenderContext::new();
         ctx.exact_texture_coordinates = true;
-        ctx.set_tex_all(17); // tile 17 -> tx = (17&15)*0.0625 = 1*0.0625, ty = (17>>4)*0.0625 = 1*0.0625
+        ctx.set_tex_all(17);
         ctx.set_size(0.0, 0.0, 0.0, 1.0, 1.0, 1.0);
         ctx.do_mapping_box(0x3F);
 
-        // Face 0: bottom face (y-)
         let face0 = &ctx.corner_list[0];
         assert_eq!(face0.len(), 4);
         assert!((face0[0].u - 0.0625).abs() < 1e-6);
@@ -59,11 +56,11 @@ mod tests {
     fn test_texture_rotation_table_lookups() {
         let mut ctx = RenderContext::new();
         ctx.set_tex_six(0, 1, 2, 3, 4, 5);
-        ctx.orient_texture_new(1); // Down = 0, Rot = 1
+        ctx.orient_texture_new(1);
         assert_eq!(ctx.tex_index, [0, 1, 4, 5, 3, 2]);
 
         ctx.set_tex_six(0, 1, 2, 3, 4, 5);
-        ctx.orient_texture_new(4); // Down = 1, Rot = 0
+        ctx.orient_texture_new(4);
         assert_eq!(ctx.tex_index, [1, 0, 2, 3, 5, 4]);
     }
 

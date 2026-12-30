@@ -1,34 +1,28 @@
-//! How a gate looks in each of its states: the wafer's sprite, its torches and what stands on it
-//! (`RenderLogicSimple`, `RenderLogicPointer`, `RenderLogicStorage`). A gate block's `look` state
-//! names one; `gate_looks.json` lists them all for the models (gen_content.py).
-//!
-//! Places are the original's: `x` towards the front, `z` to the right, from the middle.
-
 use crate::logic::{Gate, Settings, BACK, FRONT, LEFT, RIGHT};
 use crate::LogicGateKind::{self, *};
 use serde::Serialize;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Torch {
-    /// Along the front, up and to the right.
+
     pub at: [f32; 3],
-    /// How much of the torch shows.
+
     pub height: f32,
     pub lit: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Look {
-    /// The sprite: 0 to 255 in logic1.png, then logic2.png, then sensor1.png.
+
     pub wafer: u16,
     pub torches: Vec<Torch>,
-    /// Chips: along the front, to the right, and their sprite in logic1.png.
+
     pub chips: Vec<(f32, f32, u8)>,
-    /// The toggle latch's lever, thrown or not.
+
     pub lever: Option<bool>,
-    /// The light sensor's panel, one for each threshold.
+
     pub panel: Option<u8>,
-    /// Where a pointer turns: along the front and to the right.
+
     pub pointer: Option<(f32, f32)>,
 }
 
@@ -102,7 +96,6 @@ const COUNTER: Places = &[
     (-0.3, -0.3, 0.0, 0.6),
 ];
 
-/// `bits` without those of `cut`, the rest moved together (`PowerLib.cutBits`).
 fn cut_bits(bits: u8, cut: u8) -> u16 {
     let kept = (0..8).filter(|i| cut >> i & 1 == 0);
     kept.enumerate()
@@ -110,7 +103,6 @@ fn cut_bits(bits: u8, cut: u8) -> u16 {
         .sum()
 }
 
-/// Which of the gate's stored power its wafer shows.
 fn shown(kind: LogicGateKind, dead: u8) -> u8 {
     match kind {
         RsLatch if dead > 1 => 15,
@@ -125,8 +117,7 @@ fn shown(kind: LogicGateKind, dead: u8) -> u8 {
 }
 
 impl Gate {
-    /// What the gate looks like; None for the array cells and the bus transceiver, whose models
-    /// are their own.
+
     pub fn look(&self, set: &Settings) -> Option<Look> {
         let (dead, on) = (self.dead, self.powered);
         let (active, disabled) = (self.active, self.disabled);
@@ -134,7 +125,7 @@ impl Gate {
         let bit = |yes: bool, value: u16| if yes { value } else { 0 };
         let has = |side: u8| ps & side != 0;
         let p = u16::from(ps);
-        // The first sprite for each set of inputs left out.
+
         let cut =
             |first: [u16; 7], bits: u8| first[usize::from(dead.min(6))] + cut_bits(bits, dead);
         let wafer = match self.kind {
@@ -235,7 +226,7 @@ impl Gate {
             Synchronizer => (SYNC, bit(on, 1)),
             TransparentLatch => {
                 let own = if dead == 0 {
-                    // Data from the left, held while the back is off.
+
                     match ps & 6 {
                         2 => 2,
                         6 => 0,
@@ -248,7 +239,7 @@ impl Gate {
                         _ => 5,
                     }
                 };
-                // With the output on, the last inner torch goes out for the two outer ones.
+
                 let places = if dead == 0 { D_LATCH } else { D_LATCH_2 };
                 (places, if on { 24 | own & 3 } else { own })
             }
@@ -274,7 +265,7 @@ impl Gate {
             })
             .collect();
         if self.kind == Repeater {
-            // The second torch moves with the delay.
+
             let along = -0.25 + f32::from(dead) * 0.063;
             for (at, lit) in [
                 ([0.313, -0.25, -0.125], on),
@@ -319,8 +310,6 @@ impl Gate {
         })
     }
 
-    /// The `look` state of the gate's block: the sides besides the front it puts out on, then what
-    /// tells its looks apart. None for a gate without looks.
     pub fn look_name(&self, set: &Settings) -> Option<String> {
         let look = self.look(set)?;
         let sides = self.out(set) & !FRONT;
@@ -338,8 +327,6 @@ impl Gate {
         Some(format!("{sides}_{}_{lit}_{extra}", look.wafer))
     }
 
-    /// Which way the pointer points at `now` and a part of the next tick, in turns to the right of
-    /// the front (`getPointerDirection`, `RenderLogicStorage`).
     pub fn pointer_turn(&self, set: &Settings, now: i64, partial: f32) -> Option<f32> {
         let run = |interval: i64| {
             let ticks = (now - self.start) as f32 + partial;
@@ -368,7 +355,6 @@ impl Gate {
         })
     }
 
-    /// Every look a gate of `kind` can have, by its name.
     pub fn looks(kind: LogicGateKind) -> std::collections::BTreeMap<String, Look> {
         let mut all = std::collections::BTreeMap::new();
         let set = Settings::of(kind);
@@ -430,7 +416,6 @@ mod tests {
         "light_sensor",
     ];
 
-    /// `gate_looks.json` is what the models are made from. REGEN=1 writes it.
     #[test]
     fn the_models_know_every_look() {
         let mut all = std::collections::BTreeMap::new();
@@ -465,7 +450,7 @@ mod tests {
         assert_eq!(timer.pointer_turn(&set, 119, 0.0), Some(0.0));
         let mut sequencer = Gate::new(Sequencer);
         let set = Settings::of(Sequencer);
-        // A step for each interval, and the torch that is lit is the one it points to.
+
         for (step, side) in [FRONT, RIGHT, BACK, LEFT].into_iter().enumerate() {
             let now = set.interval * 4 * 100 + step as i64 * set.interval - 6000;
             sequencer.step(

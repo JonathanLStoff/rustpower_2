@@ -1,6 +1,3 @@
-// Liquids in pipes, grates and pumps (`TilePipe`, `TileGrate`, `TilePump`, `PipeLib`): each holds
-// up to a block of one, which moves on every tick to where the pressure is no higher.
-
 use super::world::{facing, offset, opposite};
 use rp2::Direction;
 use rp2::fluid::liquid::{self, BLOCK, GRATE_EVERY, GRATE_PRESSURE};
@@ -13,16 +10,13 @@ use mod_api::{
     ResourceHandler, ServerHost, Tag, Transaction,
 };
 
-/// Most mB a pipe moves into or out of a tank or pipe of another mod in a tick.
-/// shortcut: a fixed 100 mB, not the flow `flow` gives between two pipes; upgrade when that is wired through.
 const FOREIGN_FLOW: i32 = 100;
 
-/// What a pipe or grate holds, and a pump at its intake and outlet.
 const HELD: &str = "held";
 const INTAKE: &str = "inb";
 const OUTLET: &str = "outb";
 const PRESSURE: &str = "pressure";
-/// Set while a pump is at a stroke.
+
 const PUMPING: &str = "pumping";
 const PUMP_PRESSURE: i32 = 1000;
 
@@ -54,7 +48,6 @@ fn put(nbt: &mut Nbt, key: &str, value: i32) {
     }
 }
 
-/// What the block at `pos` opens to a pipe on its side `side`: the buffer there and its pressure.
 fn opening(game: &mut Game, pos: [i32; 3], side: Direction) -> Option<(&'static str, i32)> {
     let block = game.native_block(pos);
     let (key, from, sign) = match block.as_str() {
@@ -76,7 +69,6 @@ fn opening(game: &mut Game, pos: [i32; 3], side: Direction) -> Option<(&'static 
     Some((key, sign * held))
 }
 
-/// The pressure in the pipe or grate at `pos`; None for any other block.
 pub fn pressure(game: &mut Game, pos: [i32; 3]) -> Option<i32> {
     let block = game.native_block(pos);
     matches!(block.as_str(), "rustpower_2:pipe" | "rustpower_2:grate")
@@ -84,7 +76,6 @@ pub fn pressure(game: &mut Game, pos: [i32; 3]) -> Option<i32> {
         .flatten()
 }
 
-/// Moves what `held` of the block at `pos` has over at `pressure` out of its side `d`.
 fn pass(game: &mut Game, pos: [i32; 3], d: Direction, pressure: i32, held: &mut FluidBuffer) {
     let (next, now) = (offset(pos, d), game.game_time());
     let Some((key, theirs)) = opening(game, next, opposite(d)) else {
@@ -98,7 +89,6 @@ fn pass(game: &mut Game, pos: [i32; 3], d: Direction, pressure: i32, held: &mut 
     });
 }
 
-/// A pipe joined on `sides`: its pressure, then what it holds. Gives what clients see of that.
 pub fn pipe(game: &mut Game, pos: [i32; 3], entity: &mut Entity, sides: &[Direction]) -> i32 {
     let around: Vec<Option<i32>> = sides
         .iter()
@@ -120,7 +110,6 @@ pub fn pipe(game: &mut Game, pos: [i32; 3], entity: &mut Entity, sides: &[Direct
     shown
 }
 
-/// The grate: under suction it takes liquid from the world, under pressure it pours it out.
 pub fn grate(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     use super::machines::{grate_pour, grate_suck};
     let (plate, now) = (facing(game, pos), game.game_time());
@@ -147,7 +136,6 @@ pub fn grate(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     write(&mut entity.nbt, HELD, &held);
 }
 
-/// Fills in what the pump `t` holds and lets its outlet and intake flow, before its stroke.
 pub fn into_pump(game: &mut Game, pos: [i32; 3], entity: &Entity, t: &mut TilePump) {
     let now = game.game_time();
     let intake = facing(game, pos);
@@ -169,7 +157,6 @@ pub fn out_of_pump(entity: &mut Entity, t: &TilePump) {
     write(&mut entity.nbt, OUTLET, &t.outbuf);
 }
 
-/// Whether a tank or pipe of another mod on side `side` of the block at `pos` takes fluid.
 pub fn fluids_at(game: &mut Game, pos: [i32; 3], side: Direction) -> bool {
     let face = rekkit_hooks::game::face(side);
     game.level
@@ -177,8 +164,6 @@ pub fn fluids_at(game: &mut Game, pos: [i32; 3], side: Direction) -> bool {
         .is_some_and(|tanks| tanks.size(game.host) > 0)
 }
 
-/// Moves held fluid across side `d` into or out of a tank or pipe of another mod, as the pressure
-/// says; what the neighbour really takes is what leaves the buffer.
 fn trade(game: &mut Game, pos: [i32; 3], d: Direction, pressure: i32, held: &mut FluidBuffer) {
     let (next, side) = (offset(pos, d), rekkit_hooks::game::face(opposite(d)));
     let level = held.get_level(game.game_time()) + held.delta;
@@ -196,7 +181,7 @@ fn trade(game: &mut Game, pos: [i32; 3], d: Direction, pressure: i32, held: &mut
         if room <= 0 {
             return;
         }
-        // Looked at first: what comes out of another mod's tank must be a liquid we know.
+
         let Some((name, _)) = game.drain_fluid(next, side, room as u32, false) else {
             return;
         };
@@ -210,8 +195,6 @@ fn trade(game: &mut Game, pos: [i32; 3], d: Direction, pressure: i32, held: &mut
     }
 }
 
-/// The buffer of the pipe at the block `at` holds, read and written back through `f` with the
-/// game tick it is folded at.
 fn with_held<R>(
     host: &mut dyn ServerHost,
     at: &BlockSide,
@@ -227,7 +210,6 @@ fn with_held<R>(
     })
 }
 
-/// The liquid number of `fluid`, 0 for one that liquid.rs does not know.
 fn number_of(host: &mut dyn ServerHost, fluid: &FluidResource) -> i32 {
     fluid
         .fluid()
@@ -235,8 +217,6 @@ fn number_of(host: &mut dyn ServerHost, fluid: &FluidResource) -> i32 {
         .map_or(0, |key| liquid::number(&key.id(host)))
 }
 
-/// A pipe's buffer as the tank of its block, for the tanks and pipes of other mods to fill and
-/// drain. The writes go through the transaction the caller opened.
 pub struct Hold(pub BlockSide);
 
 impl ResourceHandler<FluidResource> for Hold {
@@ -319,7 +299,6 @@ impl ResourceHandler<FluidResource> for Hold {
     }
 }
 
-/// Opens the pipes of `kind` to the tanks and pipes of other mods.
 pub fn opens(r: &mut dyn Registrar, kind: &BlockEntityTypeKey) {
     r.block_entity_capability(&FLUIDS, kind, |_, at| {
         at.side?;

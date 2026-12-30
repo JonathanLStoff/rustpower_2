@@ -1,5 +1,3 @@
-// Manager, assembler, accelerator, sortron, and the grate a pump draws or pours through.
-
 use super::bridge;
 use super::movers::{Saved, Source};
 use super::power::{conductor, exchange, put_conductor, spend, volts};
@@ -21,8 +19,6 @@ fn same(a: &ItemStack, b: &ItemStack) -> bool {
     a.item_id == b.item_id && a.damage == b.damage
 }
 
-/// A tube bringing `item` to the manager at `pos`: how many went into the inventory in front.
-/// Without `real` nothing moves.
 pub fn manager_accept(
     game: &mut Game,
     pos: [i32; 3],
@@ -46,7 +42,6 @@ pub fn manager_accept(
     insert(game, &source, &item.item, n)
 }
 
-/// Puts `n` of `item` into the container `to`; how many went in.
 fn insert(game: &mut Game, to: &Source, item: &ItemStack, n: u32) -> u32 {
     if n == 0 || !to.found {
         return 0;
@@ -57,8 +52,6 @@ fn insert(game: &mut Game, to: &Source, item: &ItemStack, n: u32) -> u32 {
     n - left.map_or(0, |s| s.count).min(n)
 }
 
-/// Keeps the inventory in front as the template says: the excess leaves through the back, and
-/// managers of a lower priority on that network are asked for what is short.
 pub fn manager(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     let mut own = conductor(&entity.nbt, 4.0);
     exchange(game, pos, &mut own);
@@ -88,7 +81,6 @@ pub fn manager(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     put_conductor(&mut entity.nbt, &own);
 }
 
-/// `doRequest`: the closest manager that gives up `want` sends it here through the tubes.
 fn request(
     game: &mut Game,
     pos: [i32; 3],
@@ -125,8 +117,7 @@ fn request(
             item,
             color: color_to_tag(other.color),
         };
-        // It goes to the one that asked, past every chest on the way. That one is ticking now, so
-        // no search would find it; the network has just been seen to lead there.
+
         if !super::tubes::start(game, at, offset(at, side), &item, t.priority) {
             return false;
         }
@@ -138,8 +129,6 @@ fn request(
     false
 }
 
-/// On each redstone pulse places the block matching the selected template from storage
-/// (slots 16..34) ahead, then moves to the next template not skipped.
 pub fn assembler(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     let before = bridge::entity(game, entity);
     let mut e = before.clone();
@@ -154,7 +143,7 @@ pub fn assembler(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
         return;
     }
     if mode != 0 {
-        // Bundled cable: the lowest channel to come on places its own template.
+
         let lines = super::computer::bundled(game, pos);
         let active = number("channel").unwrap_or(0) != 0;
         if lines != 0 && !active {
@@ -164,7 +153,7 @@ pub fn assembler(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
             .insert("channel".into(), u8::from(lines != 0).to_string());
     } else if on && !was {
         let select = number("select").unwrap_or(0) as usize & 15;
-        // The next template not skipped, or the first.
+
         let skip = number("skip").unwrap_or(0xFFFE);
         assemble(game, pos, &mut e, select);
         let next = (1..=16)
@@ -175,7 +164,6 @@ pub fn assembler(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     bridge::store(game, &before, &e, entity);
 }
 
-/// Places the stored block matching template `slot` ahead.
 fn assemble(game: &mut Game, pos: [i32; 3], e: &mut rp2::ModBlockEntity, slot: usize) {
     let matching = e.items[slot]
         .as_ref()
@@ -196,7 +184,6 @@ fn assemble(game: &mut Game, pos: [i32; 3], e: &mut rp2::ModBlockEntity, slot: u
     }
 }
 
-/// The accelerator holds charge, and what passes it for a magtube draws on that.
 pub fn accelerator(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     let mut own = conductor(&entity.nbt, 4.0);
     exchange(game, pos, &mut own);
@@ -209,7 +196,6 @@ pub fn accelerator(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     put_conductor(&mut entity.nbt, &own);
 }
 
-/// The sortron of `e`, whose back is `back`, and what else its entity keeps.
 pub(super) fn load_sortron(e: &rp2::ModBlockEntity, back: Direction) -> (TileSortron, Saved) {
     let mut t = TileSortron::new(back);
     t.read_nbt(&e.nbt);
@@ -227,7 +213,6 @@ pub(super) fn save_sortron(t: TileSortron, saved: Saved, e: &mut rp2::ModBlockEn
     Saved { buffer, ..saved }.store(e);
 }
 
-/// The sortron runs the command its Redbus registers hold against the inventory in front.
 pub fn sortron(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     let mut own = conductor(&entity.nbt, 4.0);
     exchange(game, pos, &mut own);
@@ -262,7 +247,6 @@ fn is_source(game: &Game, at: [i32; 3], liquid: &str) -> bool {
         && game.native_block_property(at, "level").as_deref() == Some("0")
 }
 
-/// The body of liquid on the grate's working sides, nearest first.
 fn body(game: &Game, grate: [i32; 3], liquid: &str) -> Vec<[i32; 3]> {
     let pipe_side = facing(game, grate);
     let mut queue: VecDeque<[i32; 3]> = Direction::ALL
@@ -282,8 +266,6 @@ fn body(game: &Game, grate: [i32; 3], liquid: &str) -> Vec<[i32; 3]> {
     out
 }
 
-/// Suction: takes the farthest source of the body the grate touches, top layers first; `of` only,
-/// if it holds some of that already.
 pub fn grate_suck(game: &mut Game, grate: [i32; 3], of: Option<&str>) -> Option<&'static str> {
     for liquid in ["minecraft:water", "minecraft:lava"] {
         if of.is_some_and(|of| of != liquid) {
@@ -294,7 +276,7 @@ pub fn grate_suck(game: &mut Game, grate: [i32; 3], of: Option<&str>) -> Option<
             .iter()
             .copied()
             .filter(|&at| is_source(game, at, liquid))
-            // `max_by_key` keeps the last, so the farthest of the highest.
+
             .max_by_key(|at| at[1]);
         if let Some(at) = pick {
             set(game, at, "minecraft:air");
@@ -304,7 +286,6 @@ pub fn grate_suck(game: &mut Game, grate: [i32; 3], of: Option<&str>) -> Option<
     None
 }
 
-/// Pressure: pours one source into the lowest open cell by the grate or the liquid it feeds.
 pub fn grate_pour(game: &mut Game, grate: [i32; 3], liquid: &str) -> bool {
     let pipe_side = facing(game, grate);
     let mut cells: Vec<[i32; 3]> = Direction::ALL

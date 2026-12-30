@@ -1,8 +1,3 @@
-// Pneumatic tubes. An item handed to one travels: each tube holds what is inside it, moves it on
-// every tick and picks the way to the closest thing that takes it (`TubeFlow`, `TileTube`,
-// `TileAccel`; spec 2.4). What nobody takes goes back to a machine that sent it. `drawing.rs`
-// draws it.
-
 use super::bridge;
 use super::world::{facing, offset, opposite};
 use rp2::core::machine_lib::PlainCatalog;
@@ -25,15 +20,14 @@ use mod_api::{
 use rekkit_hooks::conduit;
 
 const MAX_TUBES: usize = 512;
-/// What a tube holds, and whose turn it is among equal ways out, in its block entity.
+
 const LOAD: &str = "tube";
 const TURN: &str = "tube_dir";
-/// How often a tube looks again at what is beside it, in ticks.
+
 const JOIN_EVERY: i64 = 10;
-/// As many as the original sends to clients (`sendItemUpdate`).
+
 const SHOWN: usize = 6;
 
-/// What a tube block adds to the cost of a way through it, or None for anything else.
 pub fn weight(block: &str) -> Option<u32> {
     Some(match block.strip_prefix("rustpower_2:")? {
         "pneumatic_tube"
@@ -58,8 +52,6 @@ fn face(d: Direction) -> Face {
     }
 }
 
-/// Whether the block at `at` has a tube connection on side `d`: an accelerator only along its
-/// facing.
 fn open(game: &Game, at: [i32; 3], d: Direction) -> bool {
     if game.native_block(at) != "rustpower_2:accelerator" {
         return true;
@@ -68,7 +60,6 @@ fn open(game: &Game, at: [i32; 3], d: Direction) -> bool {
     d == axis || d == opposite(axis)
 }
 
-/// The paint and connection class of the tube or accelerator at `at`.
 fn class(game: &Game, at: [i32; 3]) -> Option<(u8, u8)> {
     let block = game.native_block(at);
     weight(&block)?;
@@ -77,8 +68,6 @@ fn class(game: &Game, at: [i32; 3]) -> Option<(u8, u8)> {
     Some((paint, joins::class(&block, paint)?))
 }
 
-/// Joins the tube at `pos` to what is beside it: tubes, machines, any inventory and the item
-/// pipes of other mods.
 pub fn join(game: &mut Game, pos: [i32; 3]) {
     let block = game.native_block(pos);
     if weight(&block).is_none() || block == "rustpower_2:accelerator" {
@@ -96,13 +85,10 @@ pub fn join(game: &mut Game, pos: [i32; 3]) {
     }
 }
 
-/// The side of the mod's own that `to` is.
 pub fn toward(to: Face) -> Option<Direction> {
     Direction::ALL.into_iter().find(|&d| face(d) == to)
 }
 
-/// The property and value the tube `block` takes for its neighbour `other` towards `to`; None
-/// for the engine to decide.
 pub fn shape(
     block: &str,
     own: impl Fn(&str) -> Option<String>,
@@ -117,14 +103,13 @@ pub fn shape(
     let to = toward(to)?;
     let joined = match joins::joins(mine, other, opposite(to), theirs) {
         Some(joined) => joined,
-        // The engine only knows the blocks of a tag: an inventory `join` found stays joined.
+
         None if other != "minecraft:air" && own(joins::named(to))? == "true" => true,
         None => return None,
     };
     Some((joins::named(to), if joined { "true" } else { "false" }))
 }
 
-/// Paints the tube at `pos`; false when it is no tube or has that paint already.
 pub fn paint(game: &mut Game, pos: [i32; 3], color: &str) -> bool {
     let painted = weight(&game.native_block(pos)).is_some()
         && game.native_set_block_property(pos, "paint", color);
@@ -137,8 +122,6 @@ pub fn paint(game: &mut Game, pos: [i32; 3], color: &str) -> bool {
     painted
 }
 
-/// Machines that stand in a tube line: tubes bring them items at one end, never into the
-/// template slots a hopper would see.
 pub fn is_inline(block: &str) -> bool {
     matches!(
         block.strip_prefix("rustpower_2:"),
@@ -155,8 +138,6 @@ pub fn is_inline(block: &str) -> bool {
     )
 }
 
-/// Whether the machine `block` sends out of its side `side`, `front` being its front: what it
-/// sent and nobody took comes back there.
 fn sends_from(block: &str, front: Direction, side: Direction) -> bool {
     match block.strip_prefix("rustpower_2:") {
         Some("ejector" | "relay") => side == front,
@@ -165,15 +146,11 @@ fn sends_from(block: &str, front: Direction, side: Direction) -> bool {
     }
 }
 
-/// An item on its way: with `priority`, only managers may take it (`TubeItem.priority`).
 struct Parcel {
     item: BufferedItem,
     priority: u32,
 }
 
-/// `item` arriving by tube at side `side` of the machine at `at`, in tube state `state`: how
-/// many it takes, or None when that is no machine that knows tubes, or it is to be used as a
-/// plain container. It hands them on in its own tick. Without `real` nothing changes.
 fn enter(
     game: &mut Game,
     at: [i32; 3],
@@ -188,7 +165,7 @@ fn enter(
     let back = opposite(front);
     let sent = sends_from(&block, front, side);
     if !is_inline(&block) {
-        // The side it sends from is no way to its slots.
+
         return sent.then(|| bounce(game, at, item, state, real));
     }
     if block == "rustpower_2:manager" {
@@ -224,7 +201,7 @@ fn enter(
             }
             if took { all } else { 0 }
         }
-        // It leaves alone what a manager asked for.
+
         "rustpower_2:sorting_machine" if parcel.priority == 0 => {
             let volts = super::power::volts(&e);
             let mut t = super::logistics::load_sorter(&e, back, volts);
@@ -266,7 +243,7 @@ fn enter(
         }
         "rustpower_2:item_detector" => {
             let mut t = super::movers::load_detector(&e, back);
-            // It is only stuck once its own tick finds no way on.
+
             let was = t.flags.powered;
             let took = t.tube_item_enter(side, TUBE_STATE_ENTER, item.clone(), &mut later);
             t.flags.powered = was;
@@ -276,7 +253,7 @@ fn enter(
             }
             if took { all } else { 0 }
         }
-        // Told to wait for items, it takes as many as were asked for.
+
         "rustpower_2:sortron" => {
             let (mut t, saved) = super::machines::load_sortron(&e, back);
             let asked = t.item_qty;
@@ -304,7 +281,6 @@ fn enter(
     Some(took)
 }
 
-/// `tubeItemEnter` in state 2: what the machine at `at` sent comes back, to wait in its buffer.
 fn bounce(game: &mut Game, at: [i32; 3], item: &BufferedItem, state: i32, real: bool) -> u32 {
     if state != TUBE_STATE_BOUNCE {
         return 0;
@@ -337,14 +313,12 @@ fn bounce(game: &mut Game, at: [i32; 3], item: &BufferedItem, state: i32, real: 
     item.item.count
 }
 
-/// What the side `d` of the tube at `at` is joined to.
 enum Link {
     Tube,
-    /// A machine or a container.
+
     End,
 }
 
-/// `TubeLib.getConnections`, for one side.
 fn link(game: &mut Game, at: [i32; 3], d: Direction) -> Option<Link> {
     let (_, mine) = class(game, at)?;
     if !open(game, at, d) {
@@ -371,7 +345,6 @@ fn link(game: &mut Game, at: [i32; 3], d: Direction) -> Option<Link> {
     joined.then_some(Link::End)
 }
 
-/// `TubeLib.findRoute`: the side out of `sides` of `from` that leads `item` to what takes it.
 fn way(
     game: &mut Game,
     from: [i32; 3],
@@ -385,7 +358,7 @@ fn way(
     route::find(from, sides, first, |at, n| {
         let d = Direction::ALL[usize::from(n)];
         let next = offset(at, d);
-        // The first step out of a machine has no tube to start from.
+
         let link = if class(game, at).is_some() {
             link(game, at, d)?
         } else {
@@ -417,8 +390,6 @@ fn way(
     })
 }
 
-/// `TubeLib.addToTubeRoute`: `item`, from the machine at `from`, goes into the tube at `entry`
-/// when the network has a place for it. What did not go stays in `item`.
 pub fn send(game: &mut Game, from: [i32; 3], entry: [i32; 3], item: &mut BufferedItem) {
     let Some(n) = side_to(from, entry) else {
         return;
@@ -434,13 +405,10 @@ pub fn send(game: &mut Game, from: [i32; 3], entry: [i32; 3], item: &mut Buffere
     }
 }
 
-/// The number of the side of `from` that `to` is beside.
 fn side_to(from: [i32; 3], to: [i32; 3]) -> Option<u8> {
     (0..6).find(|&n| offset(from, Direction::ALL[usize::from(n)]) == to)
 }
 
-/// Puts `item` from the machine at `from` into the tube at `entry` without asking where it can
-/// go, for the managers of `priority` or more only unless that is 0. Whether it went.
 pub fn start(
     game: &mut Game,
     from: [i32; 3],
@@ -457,12 +425,11 @@ pub fn start(
     put(game, entry, ti)
 }
 
-/// The way into a tube for the item pipes of other mods.
 struct Entrance(BlockSide);
 
 impl conduit::ItemConduit for Entrance {
     fn connects_items(&self, host: &mut dyn ServerHost) -> bool {
-        // As anything else that is no tube: unpainted and painted alike, a magtube never.
+
         let game = Game::at(host, self.0.level);
         class(&game, self.0.pos).is_some_and(|c| joins::compatible(c.1, joins::PLAIN))
     }
@@ -482,15 +449,12 @@ impl conduit::ItemConduit for Entrance {
     }
 }
 
-/// Opens the tubes of `kind` to the item pipes of other mods.
 pub fn opens(r: &mut dyn Registrar, kind: &BlockEntityTypeKey) {
     r.block_entity_capability(&conduit::ITEM_CONDUIT, kind, |_, at| {
         Some(Box::new(Entrance(at)))
     });
 }
 
-/// `item`, just taken out of the container across side `side` of the tube at `at`, starts on its
-/// way to the retriever that asked for it. Whether that tube could take it.
 pub fn retrieve(game: &mut Game, at: [i32; 3], side: Direction, item: rp2::ItemStack) -> bool {
     let block = game.native_block(at);
     if weight(&block).is_none() || block == "rustpower_2:accelerator" {
@@ -517,13 +481,12 @@ fn write(nbt: &mut Nbt, load: &Load) {
     }
 }
 
-/// `TubeFlow.add` for the tube at `at`; false when it cannot be reached.
 fn put(game: &mut Game, at: [i32; 3], ti: TubeItem) -> bool {
     let now = game.game_time();
     let put = game.native_with_mod_block_entity(at, |e| {
         let mut load = match read(&e.nbt) {
             Some(load) => load,
-            // Something is there that this version cannot read: it stays.
+
             None if e.nbt.contains_key(&LOAD.into()) => return false,
             None => Load::default(),
         };
@@ -545,7 +508,6 @@ fn put(game: &mut Game, at: [i32; 3], ti: TubeItem) -> bool {
     put
 }
 
-/// What the tube at `pos` finds around it.
 struct Around<'a, 'b> {
     game: &'a mut Game<'b>,
     pos: [i32; 3],
@@ -608,15 +570,13 @@ impl FlowContext for Around<'_, '_> {
     }
 }
 
-/// Moves on what the tube at `pos` holds. An accelerator's `power` speeds up what leaves it for
-/// a magtube.
 pub fn tick(
     game: &mut Game,
     pos: [i32; 3],
     entity: &mut Entity,
     power: Option<&mut BluePowerConductor>,
 ) {
-    // Inventories come and go without the tube hearing of it.
+
     if (game.game_time() + i64::from(pos[0] ^ pos[1] ^ pos[2])) % JOIN_EVERY == 0 {
         join(game, pos);
     }
@@ -661,7 +621,6 @@ pub fn tick(
     }
 }
 
-/// Shows the accelerator at `pos` as charged or not, with an arm to what is at each end.
 pub fn arms(game: &mut Game, pos: [i32; 3], charged: bool) {
     let axis = facing(game, pos);
     for (end, d) in [("front", axis), ("back", opposite(axis))] {
@@ -674,7 +633,6 @@ pub fn arms(game: &mut Game, pos: [i32; 3], charged: bool) {
     game.native_set_block_property(pos, "charged", if charged { "true" } else { "false" });
 }
 
-/// `TileAccel`'s flow: straight through, and what has come to the end.
 fn accelerate(
     game: &Game,
     pos: [i32; 3],
@@ -698,7 +656,6 @@ fn accelerate(
     done
 }
 
-/// The blocks beside the network at `entry`, closest first: where a retriever can look.
 pub fn ends(game: &Game, from: [i32; 3], entry: [i32; 3]) -> Vec<([i32; 3], Direction)> {
     let mut queue = std::collections::VecDeque::from([entry]);
     let mut seen = HashSet::from([from, entry]);
@@ -729,8 +686,6 @@ pub fn ends(game: &Game, from: [i32; 3], entry: [i32; 3]) -> Vec<([i32; 3], Dire
     out
 }
 
-/// What clients need of a tube or accelerator to draw what is inside. An empty one says so, for
-/// the client's copy only ever gains keys.
 pub fn sent(entity: &mod_api::ModBlockEntity) -> Option<Nbt> {
     weight(entity.id())?;
     let mut load = read(&entity.nbt).unwrap_or_default();

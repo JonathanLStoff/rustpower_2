@@ -1,5 +1,3 @@
-//! Machine screens, their clicks and hover text, menu buttons and item tooltips.
-
 use crate::Entity;
 use crate::glue::{self, bridge};
 use mod_api::{ClientHost, DrawContext, Flow, Identifier, ModBlockEntityView, Screen, Text};
@@ -9,10 +7,8 @@ use rp2::gui::{self, Op};
 use rp2::machine::project_table;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-/// The canvas bag: its item, its menu and its screen share the id.
 pub const CANVAS_BAG: &str = "rustpower_2:canvas_bag";
 
-/// Screens the original shows without the player's inventory.
 const OFF: f32 = -9999.0;
 
 #[rustfmt::skip]
@@ -68,7 +64,7 @@ pub fn screen(block: &str) -> Option<Screen> {
             }
         }
         "rustpower_2:blulectric_furnace" => {
-            // The furnace menu's fuel slot is not used: the result is its third.
+
             let slots = vec![Some([62.0, 35.0]), None, Some([126.0, 35.0])];
             Screen {
                 width: 176.0,
@@ -443,15 +439,12 @@ pub fn item_lines(id: &str, lines: &mut Vec<(Text, u32)>) {
     }
 }
 
-/// The mod screen last drawn: its block, its data slots, and where it stood.
 struct Shown {
     pos: Option<[i32; 3]>,
     block: String,
     data: Vec<i32>,
 }
 
-/// The client's side of the screens. The input hooks only read the game, so what they press
-/// waits here for the next client tick.
 #[derive(Default)]
 pub struct Input {
     shown: Mutex<Option<Shown>>,
@@ -471,7 +464,6 @@ impl Input {
         });
     }
 
-    /// `f` on the mod screen that is open now.
     fn open<R>(&self, host: &dyn ClientHost, f: impl FnOnce(&Shown) -> R) -> Option<R> {
         host.screen_menu()?;
         let pos = host.screen_pos();
@@ -493,8 +485,6 @@ impl Input {
         locked(&self.presses).push(id);
     }
 
-    /// A left press with an empty cursor: the assembler's empty template slots, or with `shift`
-    /// the project table's result.
     pub fn mouse(
         &self,
         host: &dyn ClientHost,
@@ -523,7 +513,6 @@ impl Input {
         Flow::Continue
     }
 
-    /// A key at the terminal: every key but Escape is the computer's.
     pub fn key(&self, host: &dyn ClientHost, key: &str, modifiers: u32) -> Flow {
         if key == "key.keyboard.escape" || !self.terminal(host) {
             return Flow::Continue;
@@ -535,7 +524,6 @@ impl Input {
         Flow::Cancel
     }
 
-    /// A character typed at the terminal; control and a letter came as a key.
     pub fn typed(&self, host: &dyn ClientHost, c: char, modifiers: u32) -> Flow {
         if !self.terminal(host) {
             return Flow::Continue;
@@ -547,7 +535,6 @@ impl Input {
         Flow::Cancel
     }
 
-    /// Sends what was pressed since the last tick, in order.
     pub fn send(&self, host: &mut dyn ClientHost) {
         let presses = std::mem::take(&mut *locked(&self.presses));
         if presses.is_empty() {
@@ -572,7 +559,7 @@ pub fn draw(draw: &mut dyn DrawContext, block: &str, data: &[i32], origin: [f32;
                 rgb,
             } => {
                 let dst = [ox + dst[0], oy + dst[1], dst[2], dst[3]];
-                // This version names vanilla's sprites without their folder.
+
                 let name = name.strip_prefix("gui/sprites/").unwrap_or(name);
                 draw.sprite(name, src, dst, Some(0xFF00_0000 | rgb));
             }
@@ -599,7 +586,6 @@ pub fn draw(draw: &mut dyn DrawContext, block: &str, data: &[i32], origin: [f32;
     }
 }
 
-/// Draws what the plan in the open project table wants, over its empty cells.
 pub fn ghosts(host: &dyn ClientHost, draw: &mut dyn DrawContext, origin: [f32; 2]) {
     let Some(menu) = host.screen_menu() else {
         return;
@@ -625,7 +611,6 @@ pub fn ghosts(host: &dyn ClientHost, draw: &mut dyn DrawContext, origin: [f32; 2
     }
 }
 
-/// Button `id` of a machine's screen, on the server.
 pub fn button(entity: &mut ModBlockEntityView, id: i32) {
     let block = entity.id().to_string();
     let filled: Vec<bool> = entity.items.iter().map(Option::is_some).collect();
@@ -636,7 +621,7 @@ pub fn button(entity: &mut ModBlockEntityView, id: i32) {
             && panel::press(&mut device, id)
         {
             device.save(&mut after);
-            // What is on a disk stays with the disk.
+
             after.retain(|k, _| !k.starts_with("disk"));
         }
     } else {
@@ -647,7 +632,6 @@ pub fn button(entity: &mut ModBlockEntityView, id: i32) {
     bridge::write(&before, &after, &mut entity.nbt);
 }
 
-/// After a block's tick: its gauges' history and the data slots its screen shows.
 pub fn sync(entity: &mut Entity) {
     let block = entity.id().to_string();
     let filled: Vec<bool> = entity.items.iter().map(Option::is_some).collect();

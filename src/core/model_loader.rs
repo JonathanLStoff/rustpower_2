@@ -1,16 +1,7 @@
-//! TagFile (RedPower's hierarchical config format), the `RenderModel` OBJ-style quad
-//! model reader and `TexVertex`.
-//!
-//! Ports `com.eloraam.redpower.core.{TagFile, RenderModel, TexVertex}`. The Java reads
-//! both formats through `java.io.StreamTokenizer`; `Tokenizer` below reproduces the
-//! parts of its behaviour the two readers rely on (comment char `#`, significant EOL,
-//! numbers, words, `"` quotes, ordinary characters).
-
 use super::spatial::Vector3;
 use std::collections::BTreeMap;
 use std::fmt;
 
-/// Parse failure ("Parse error", "Non-Quad Face", "Empty key name", ...).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParseError(pub String);
 
@@ -28,10 +19,6 @@ impl fmt::Display for ParseError {
 
 impl std::error::Error for ParseError {}
 
-// ============================================================================
-// StreamTokenizer subset
-// ============================================================================
-
 #[derive(Debug, Clone, PartialEq)]
 enum Tok {
     Eof,
@@ -45,7 +32,7 @@ enum Tok {
 struct Tokenizer {
     chars: Vec<char>,
     pos: usize,
-    /// `.` is a numeric character (model files) or ordinary (TagFile).
+
     dot_is_digit: bool,
 }
 
@@ -209,11 +196,6 @@ impl Tokenizer {
     }
 }
 
-// ============================================================================
-// TagFile
-// ============================================================================
-
-/// A TagFile value: integer, string or nested dictionary (sorted by key).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Tag {
     Int(i32),
@@ -221,7 +203,6 @@ pub enum Tag {
     Dict(BTreeMap<String, Tag>),
 }
 
-/// Hierarchical `key=value` / `key { ... }` config file with dotted-path access.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TagFile {
     pub contents: BTreeMap<String, Tag>,
@@ -234,7 +215,6 @@ impl TagFile {
         Self::default()
     }
 
-    /// Insert `tag` at dotted path `name`, creating intermediate dictionaries.
     pub fn add_tag(&mut self, name: &str, tag: Tag) -> Result<(), ParseError> {
         let mut sub = &mut self.contents;
         let mut parts = name.split('.').peekable();
@@ -314,7 +294,6 @@ impl TagFile {
         self.get_string(name).unwrap_or(def)
     }
 
-    /// Integer at `name`, or 0.
     pub fn get_int(&self, name: &str) -> i32 {
         self.get_int_or(name, 0)
     }
@@ -326,7 +305,6 @@ impl TagFile {
         }
     }
 
-    /// Parse `src` into this file's contents (`readStream`).
     pub fn read_str(&mut self, src: &str) -> Result<(), ParseError> {
         let mut tok = Tokenizer::new(src, false);
         read_tag(&mut self.contents, &mut tok)
@@ -338,7 +316,6 @@ impl TagFile {
         Ok(t)
     }
 
-    /// Serialise to text (`saveFile`): file comment, then every tag.
     pub fn save_string(&self) -> String {
         let mut out = String::new();
         write_comment(&mut out, "", Some(&self.file_comment));
@@ -399,7 +376,6 @@ impl TagFile {
     }
 }
 
-/// `writecomment`: one `# line` per `\n`-separated line (Java `split` drops trailing empties).
 fn write_comment(out: &mut String, indent: &str, cmt: Option<&str>) {
     let Some(cmt) = cmt else { return };
     let mut lines: Vec<&str> = cmt.split('\n').collect();
@@ -427,7 +403,6 @@ fn dict_at<'a>(map: &'a mut BTreeMap<String, Tag>, key: &str) -> &'a mut BTreeMa
     }
 }
 
-/// `readtag`: parse entries until `}` or end of input.
 fn read_tag(tag: &mut BTreeMap<String, Tag>, tok: &mut Tokenizer) -> Result<(), ParseError> {
     'lines: loop {
         match tok.next() {
@@ -447,7 +422,7 @@ fn read_tag(tag: &mut BTreeMap<String, Tag>, tok: &mut Tokenizer) -> Result<(), 
                         }
                         Tok::Char('=') => {
                             match tok.next() {
-                                // Java: (int) of a double saturates, as does `as`.
+
                                 Tok::Num(n) => {
                                     ltag.insert(key, Tag::Int(n as i32));
                                 }
@@ -478,11 +453,6 @@ fn read_tag(tag: &mut BTreeMap<String, Tag>, tok: &mut Tokenizer) -> Result<(), 
     }
 }
 
-// ============================================================================
-// TexVertex / RenderModel
-// ============================================================================
-
-/// A textured, tinted model vertex reference (`vtx` indexes the model's vertex list).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct TexVertex {
     pub vtx: i32,
@@ -495,7 +465,7 @@ pub struct TexVertex {
 }
 
 impl TexVertex {
-    /// `TexVertex(vti, ui, vi)`: raw UVs, white tint.
+
     pub fn new(vtx: i32, u: f64, v: f64) -> Self {
         Self {
             vtx,
@@ -508,7 +478,6 @@ impl TexVertex {
         }
     }
 
-    /// `TexVertex(vti, tn, ui, vi)`: UVs inside tile `tn` of a 16x16 atlas (1/16 per tile and per unit).
     pub fn with_tile(vtx: i32, tile: i32, u: f64, v: f64) -> Self {
         Self::new(
             vtx,
@@ -523,7 +492,6 @@ impl TexVertex {
     }
 }
 
-/// A quad mesh: vertices, per-face texture vertices and `[start, end)` face ranges per group/subgroup.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RenderModel {
     pub vertex_list: Vec<Vector3>,
@@ -656,7 +624,7 @@ impl ModelReader {
 }
 
 impl RenderModel {
-    /// Parse model text (`loadModel`; resource lookup is the caller's). Every face must be a quad.
+
     pub fn load_model(src: &str) -> Result<Self, ParseError> {
         let mut ml = ModelReader::default();
         ml.read_model(src)?;
@@ -711,7 +679,6 @@ impl RenderModel {
         })
     }
 
-    /// Multiply every vertex by `sf`.
     pub fn scale(&mut self, sf: f64) {
         for v in &mut self.vertex_list {
             v.multiply(sf);

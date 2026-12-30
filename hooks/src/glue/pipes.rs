@@ -1,7 +1,3 @@
-// What moves on a machine or shows what is beside it: the flanges and joins of pipes (RenderPipe),
-// the slide of a pump at work (TilePumpRenderer), the plate and gear of the blulectric engine and the blades of a wind turbine
-// (TileWindTurbineRenderer). The server works it out, the client draws it.
-
 use super::world::{offset, opposite};
 use rp2::Direction;
 use rp2::fluid::{liquid, pipes};
@@ -20,18 +16,18 @@ pub const ENGINE: &str = "rustpower_2:blulectric_engine";
 pub const TURBINE: &str = "rustpower_2:wind_turbine";
 const BLADES: &str = "rustpower_2:block/vawt";
 const FLANGE: &str = "rustpower_2:block/machine1_027";
-/// The sides of a pipe with a flange, a bit for each direction.
+
 const FLANGES: &str = "flanges";
-/// The sides it is joined on, and the liquid seen in it (`liquid::shown`).
+
 const JOINED: &str = "joined";
 const LIQUID: &str = "liquid";
-/// The game time at which a pump's stroke began; -1 at rest.
+
 const SINCE: &str = "since";
-/// The ticks of the engine's stroke out, which take as many back.
+
 const BEAT: &str = "beat";
-/// The blades of a wind turbine: their phase, when they had it and what they turn by.
+
 const SPIN: [&str; 3] = ["phase", "phase_at", "rate"];
-/// The kind of rotor that is unfolded, as the turbine stores it.
+
 const ROTOR: &str = "wmt";
 
 fn number(nbt: &Nbt, key: &str) -> Option<i64> {
@@ -42,7 +38,6 @@ fn number(nbt: &Nbt, key: &str) -> Option<i64> {
     }
 }
 
-/// Joins the pipe at `pos` to the openings beside it: the engine joins it to any side of a pump.
 pub fn join(game: &mut Game, pos: [i32; 3]) {
     if game.native_block(pos) != PIPE {
         return;
@@ -62,8 +57,6 @@ pub fn join(game: &mut Game, pos: [i32; 3]) {
     }
 }
 
-/// The side of a pipe towards `to` and whether it is joined there. A block of another mod keeps
-/// what `join` found (`own`), as the tubes do.
 pub fn shape(
     to: Face,
     other: &str,
@@ -79,16 +72,14 @@ pub fn shape(
     Some((named(to), if joined { "true" } else { "false" }))
 }
 
-/// The sides the pipe at `pos` is joined on, a bit for each direction.
 fn joined(game: &Game, pos: [i32; 3]) -> u8 {
     let on = |d| game.native_block_property(pos, named(d)).as_deref() == Some("true");
     let sides = Direction::ALL.into_iter().enumerate();
     sides.fold(0, |all, (i, d)| all | u8::from(on(d)) << i)
 }
 
-/// Works out the flanges of the pipe at `pos` and tells the clients of a change.
 pub fn pipe(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
-    // A command puts a pipe down without joining it.
+
     if game.game_time() % 20 == 0 || number(&entity.nbt, FLANGES).is_none() {
         join(game, pos);
     }
@@ -122,7 +113,6 @@ pub fn pipe(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     }
 }
 
-/// Shows the pump at `pos` as charged or at work, `tick` ticks into its stroke.
 pub fn pump(
     game: &mut Game,
     pos: [i32; 3],
@@ -146,7 +136,6 @@ fn spinning(nbt: &Nbt) -> Spin {
     Spin { phase, at, rate }
 }
 
-/// Tells the clients when the blades of the turbine at `pos` turn at another speed.
 pub fn spin(game: &mut Game, pos: [i32; 3], entity: &mut Entity, speed: i32, brakes: bool) {
     let Some(spin) = spinning(&entity.nbt).changed(game.game_time(), speed, brakes) else {
         return;
@@ -157,8 +146,6 @@ pub fn spin(game: &mut Game, pos: [i32; 3], entity: &mut Entity, speed: i32, bra
     game.sync(pos);
 }
 
-/// Shows the engine at `pos` as charged or at work, `tick` ticks into a stroke of `speed` out and
-/// `speed` back.
 pub fn engine(
     game: &mut Game,
     pos: [i32; 3],
@@ -172,7 +159,7 @@ pub fn engine(
     let now = game.game_time();
     let was = number(&entity.nbt, SINCE).filter(|&at| at >= 0);
     let beat = number(&entity.nbt, BEAT).unwrap_or(0);
-    // Clients go on by themselves while the strokes stay as long.
+
     let same = match (was, stroke) {
         (None, None) => true,
         (Some(at), Some((tick, speed))) => {
@@ -190,7 +177,6 @@ pub fn engine(
     }
 }
 
-/// What clients need to draw a pipe's flanges or a pump's slide.
 pub fn sent(entity: &Entity) -> Option<Nbt> {
     let keys: &[&str] = match entity.id() {
         PIPE => &[FLANGES, JOINED, LIQUID],
@@ -215,7 +201,6 @@ fn rotor(entity: &Entity) -> u8 {
     }
 }
 
-/// Where the turbine `entity` draws; None for anything that stays in its block.
 pub fn reach(entity: &Entity, front: &str) -> Option<[f32; 6]> {
     let turbine = entity.id() == TURBINE;
     turbine
@@ -223,8 +208,6 @@ pub fn reach(entity: &Entity, front: &str) -> Option<[f32; 6]> {
         .flatten()
 }
 
-/// Draws the flanges of a pipe, the slide of a pump or the blades of a turbine whose front faces
-/// `front`.
 pub fn draw(entity: &Entity, front: &str, draw: &mut Draw<'_>) {
     const PLAIN: u32 = 0x00FF_FFFF;
     let show = |draw: &mut Draw<'_>, sprite: &str, (corners, uv): Quad, dye: u32| {
@@ -286,9 +269,9 @@ pub fn draw(entity: &Entity, front: &str, draw: &mut Draw<'_>) {
         TURBINE => {
             let kind = rotor(entity);
             let turned = spinning(&entity.nbt).degrees(draw.game_time(), draw.partial());
-            // A turbine turns against the clock seen from above, a windmill with it.
+
             let turned = if kind == 1 { -turned } else { turned };
-            // Its own block is solid, so dark inside: the blades are out under the sky.
+
             let light = draw.light() & 0xFF00 | 0xF0;
             draw.set_light(light);
             draw.push();

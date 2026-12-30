@@ -1,12 +1,5 @@
-//! Decorative stones: marble, basalt and their brick variants, plus the marble and
-//! volcano generators' pure fill logic.
-//!
-//! Java reference: `eloraam/world/{BlockCustomStone,WorldGenMarble,WorldGenVolcano}.java`.
-//! World access is passed as closures; randomness as a closure `rng(bound) -> 0..bound`.
-
 use std::collections::{HashMap, HashSet, VecDeque};
 
-/// The seven metadata values of `BlockCustomStone`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StoneKind {
     Marble = 0,
@@ -45,7 +38,6 @@ impl StoneKind {
         }
     }
 
-    /// Hardness (`getPrototypicalHardness`): marble kinds 1.0, basalt kinds 2.5.
     pub fn hardness(self) -> f32 {
         match self {
             Self::Marble | Self::MarbleBrick => 1.0,
@@ -53,7 +45,6 @@ impl StoneKind {
         }
     }
 
-    /// Blast resistance (`getExplosionResistance`): 12.0 for basalt kinds, 6.0 for marble.
     pub fn blast_resistance(self) -> f32 {
         match self {
             Self::Marble | Self::MarbleBrick => 6.0,
@@ -61,7 +52,6 @@ impl StoneKind {
         }
     }
 
-    /// Kind dropped when mined (`b(int)`): basalt and paver drop cobblestone.
     pub fn drop_kind(self) -> StoneKind {
         match self {
             Self::Basalt | Self::BasaltPaver => Self::BasaltCobblestone,
@@ -70,27 +60,20 @@ impl StoneKind {
     }
 }
 
-/// Hardness for a raw metadata value; unknown values use 3.0.
 pub fn hardness_for_meta(md: u8) -> f32 {
     StoneKind::from_meta(md).map_or(3.0, StoneKind::hardness)
 }
 
-/// Blast resistance for a raw metadata value; unknown values use 6.0.
 pub fn blast_resistance_for_meta(md: u8) -> f32 {
     StoneKind::from_meta(md).map_or(6.0, StoneKind::blast_resistance)
 }
 
-/// Marble pockets per chunk and their Y band.
 pub const MARBLE_POCKETS_PER_CHUNK: u32 = 4;
 pub const MARBLE_MIN_Y: i32 = 32;
 pub const MARBLE_MAX_Y: i32 = 63;
-/// Marble search ceiling when looking up for stone.
+
 pub const MARBLE_SEARCH_CEILING: i32 = 96;
 
-/// Marble pocket fill (`WorldGenMarble#a`). From `(x,y,z)` (which must be air) go up until
-/// stone is found, then breadth-first fill stone with marble, up to `count` blocks. A stone
-/// block touching air resets the spread budget to 6. Returns the positions to turn into
-/// marble, or `None` when the start is not air or no stone is within the ceiling.
 pub fn marble_fill(
     start: (i32, i32, i32),
     count: u32,
@@ -145,7 +128,6 @@ pub fn marble_fill(
     Some(out)
 }
 
-/// Coarse block classes the generators care about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BlockClass {
     Air,
@@ -153,8 +135,6 @@ pub enum BlockClass {
     Other,
 }
 
-/// Volcano fill-queue bookkeeping (`addBlock`/`searchBlock`): a column is queued only when
-/// its power exceeds the best seen so far.
 #[derive(Default)]
 pub struct VolcanoSpread {
     pub queue: VecDeque<(i32, i32, i32)>,
@@ -169,8 +149,6 @@ impl VolcanoSpread {
         }
     }
 
-    /// Spread to the four horizontal neighbours; each loses one power when its bit in a
-    /// 4-bit roll (`rng(16)`) is set.
     pub fn search(&mut self, x: i32, y: i32, z: i32, p: i32, rng: &mut impl FnMut(u32) -> u32) {
         let rp = rng(16);
         let q = |bit: u32| if rp & bit > 0 { p - 1 } else { p };
@@ -181,7 +159,6 @@ impl VolcanoSpread {
     }
 }
 
-/// Volcano cone parameters: head power 3..=6, spread 0..=2.
 pub fn volcano_params(rng: &mut impl FnMut(u32) -> u32) -> (i32, i32) {
     let head = 3 + rng(4) as i32;
     let spread = rng(3) as i32;

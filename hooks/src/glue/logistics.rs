@@ -1,7 +1,3 @@
-// The logistics machines: sorting machine, retriever and regulator. The first two work on the
-// inventory in front (the retriever also on any inventory its front tube network reaches) and
-// send out of the back; the regulator stocks what is behind it.
-
 use super::bridge;
 use super::movers::{Saved, Source, due};
 use super::power::{conductor, exchange, put_conductor};
@@ -17,7 +13,6 @@ use rp2::{BluePowerConductor, Direction, ItemStack};
 use crate::Entity;
 use crate::Game;
 
-/// Loads this machine's power node and steps it against the network.
 fn node(game: &mut Game, pos: [i32; 3], entity: &Entity) -> BluePowerConductor {
     let mut own = conductor(&entity.nbt, 4.0);
     exchange(game, pos, &mut own);
@@ -28,7 +23,6 @@ fn templates<const N: usize>(items: &[Option<ItemStack>]) -> [Option<ItemStack>;
     std::array::from_fn(|i| items.get(i).cloned().flatten())
 }
 
-/// The sorting machine at an entity, facing its output `back`.
 pub(super) fn load_sorter(e: &rp2::ModBlockEntity, back: Direction, volts: f64) -> TileSorter {
     let saved = Saved::load(e);
     let mut t = TileSorter::new(back);
@@ -77,7 +71,6 @@ pub fn sorting_machine(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     put_conductor(&mut entity.nbt, &own);
 }
 
-/// The retriever at an entity, facing its output `back`.
 pub(super) fn load_retriever(e: &rp2::ModBlockEntity, back: Direction) -> TileRetriever {
     let saved = Saved::load(e);
     let mut t = TileRetriever::new(back);
@@ -119,7 +112,7 @@ pub fn retriever(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
             vec![(ahead, back)]
         };
         for (at, side) in sources {
-            // The source container as if it stood in front of a machine facing it.
+
             let source = Source::read(game, offset(at, side), opposite(side));
             let mut inv = source.before.clone();
             let range = SlotRange::all(inv.len());
@@ -143,7 +136,7 @@ pub fn retriever(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     if t.power_drawn > 0.0 {
         own.draw_power(t.power_drawn);
     }
-    // A blocked one tries again twice a second.
+
     if !t.buffer.plugged || game.game_time() % 10 == 0 {
         flush(game, pos, back, &mut t.buffer);
     }
@@ -152,8 +145,6 @@ pub fn retriever(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     put_conductor(&mut entity.nbt, &own);
 }
 
-/// What tubes bring in at its front waits in its middle slots until it has all its first nine
-/// ask for; then it goes out of the back, keeping what is there stocked as the last nine say.
 pub fn regulator(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     if entity.items.len() < REGULATOR_SLOTS {
         return;
@@ -180,7 +171,7 @@ pub(super) fn load_regulator(e: &rp2::ModBlockEntity, back: Direction) -> TileRe
     t.mode = number("mode");
     t.color = number("color");
     t.flags = MachineFlags::from_bits(saved.flags);
-    // At least one tick, so that `Some(1)` is always the due one.
+
     t.scheduled_tick = saved.sched.map(|n| n.max(1));
     t.buffer = saved.buffer;
     t.contents = templates::<REGULATOR_SLOTS>(&e.items);

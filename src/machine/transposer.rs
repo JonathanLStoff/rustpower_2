@@ -1,15 +1,3 @@
-//! Transposer (`rustpower_2:transposer`): port of `TileTranspose`.
-//!
-//! Mirrors:
-//! - Tile entity registration name `"RPTranspose"`, `BlockMachine` metadata 2.
-//! - Extended ID 2.
-//! - Loose entity vacuuming or adjacent inventory item extraction on redstone pulse into rear tube.
-//! - Sided tube connectivity: front (`Rotation ^ 1`) and rear (`Rotation`).
-//! - Bounced item re-entry into internal buffer (`TubeBuffer`).
-//! - Packet synchronization (Packet 211 `subId = 7`, 2-byte payload `[rotation, ps]`).
-//! - Frame structural movement packet (`IFrameSupport`).
-//! - IRotatable rotation mechanics (6 directions).
-
 use super::base::{FrameSupport, MachineFlags, Rotatable, TubeConnectable, SUBID_TILE_MACHINE};
 use super::breaker::{BufferedItem, TubeBuffer, BLOCKED_RETRY_DELAY, TUBE_STATE_BOUNCE};
 use crate::core::foundation::{Packet211TileDesc, PacketError};
@@ -19,22 +7,20 @@ use rekkit_core::side::Direction;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// Tile entity registration name in `GameRegistry`.
 pub const TRANSPOSER_TE_NAME: &str = "RPTranspose";
-/// Extended ID (`getExtendedID`).
+
 pub const TRANSPOSER_EXTENDED_ID: u8 = 2;
-/// Block ID.
+
 pub const TRANSPOSER_BLOCK_ID: &str = "rustpower_2:transposer";
-/// BlockMachine metadata index.
+
 pub const TRANSPOSER_METADATA: u8 = 2;
-/// Ticks between pulse/entry and settle/drain tick.
+
 pub const TRANSPOSER_TICK_DELAY: u32 = 5;
-/// Ticks before retrying when the buffer is plugged.
+
 pub const TRANSPOSER_RETRY_DELAY: u32 = BLOCKED_RETRY_DELAY;
-/// Tube state for incoming items from the front face (`state == 1`).
+
 pub const TUBE_STATE_ENTER: i32 = 1;
 
-/// Transposer Tile Entity (`TileTranspose`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TileTranspose {
     pub rotation: Direction,
@@ -61,27 +47,22 @@ impl TileTranspose {
         }
     }
 
-    /// Front face where vacuuming/extraction happens (`Rotation ^ 1`).
     pub fn front(&self) -> Direction {
         self.rotation.opposite()
     }
 
-    /// Rear face where tube connects and items are injected (`Rotation`).
     pub fn rear(&self) -> Direction {
         self.rotation
     }
 
-    /// Front face where items can enter as well.
     pub fn input_side(&self) -> Direction {
         self.front()
     }
 
-    /// `getTubeConnectableSides`: both front and rear ends of the axis (`3 << (Rotation & -2)`).
     pub fn can_connect_tube(&self, side: Direction) -> bool {
         side == self.rear() || side == self.front()
     }
 
-    /// `tubeItemCanEnter`.
     pub fn tube_item_can_enter(&self, side: Direction, state: i32) -> bool {
         if side == self.rear() && state == TUBE_STATE_BOUNCE {
             true
@@ -92,7 +73,6 @@ impl TileTranspose {
         }
     }
 
-    /// `tubeWeight`.
     pub fn tube_weight(&self, side: Direction, state: i32) -> usize {
         if side == self.rear() && state == TUBE_STATE_BOUNCE {
             self.buffer.size()
@@ -101,7 +81,6 @@ impl TileTranspose {
         }
     }
 
-    /// `tubeItemEnter`: adds bounced items or front-entering items to buffer.
     pub fn tube_item_enter(
         &mut self,
         side: Direction,
@@ -128,15 +107,10 @@ impl TileTranspose {
         }
     }
 
-    /// `canSuck`: checks if the block in front can have entities vacuumed through it.
-    /// Returns false if solid or if it has an inventory / tube connection.
     pub fn can_suck(is_solid_on_side: bool, has_inventory_or_tube: bool) -> bool {
         !is_solid_on_side && !has_inventory_or_tube
     }
 
-    /// `getSizeBox`: computes the bounding box in front or behind the machine.
-    /// `bw`: half-width, `bf`: forward extent, `bb`: backward extent.
-    /// Origin is block minimum coordinate `(x, y, z)`.
     pub fn get_size_box(
         rotation: Direction,
         origin: (f64, f64, f64),
@@ -199,22 +173,18 @@ impl TileTranspose {
         }
     }
 
-    /// Vacuum bounding box for suction pulse: `getSizeBox(1.55, 3.05, -0.95)`.
     pub fn vacuum_bounding_box(rotation: Direction, origin: (f64, f64, f64)) -> [f64; 6] {
         Self::get_size_box(rotation, origin, 1.55, 3.05, -0.95)
     }
 
-    /// Passive collision bounding box for entity contact: `getSizeBox(0.55, 1.05, -0.95)`.
     pub fn collision_bounding_box(rotation: Direction, origin: (f64, f64, f64)) -> [f64; 6] {
         Self::get_size_box(rotation, origin, 0.55, 1.05, -0.95)
     }
 
-    /// Minecart chest detection box behind rear face: `getSizeBox(0.8, 0.05, 1.05)`.
     pub fn minecart_bounding_box(rotation: Direction, origin: (f64, f64, f64)) -> [f64; 6] {
         Self::get_size_box(rotation, origin, 0.8, 0.05, 1.05)
     }
 
-    /// Sucks a single dropped item stack into the buffer.
     pub fn suck_item(
         &mut self,
         item: ItemStack,
@@ -232,7 +202,6 @@ impl TileTranspose {
         true
     }
 
-    /// Sucks multiple dropped entity stacks in front of the transposer.
     pub fn suck_entities(
         &mut self,
         items: impl IntoIterator<Item = ItemStack>,
@@ -255,7 +224,6 @@ impl TileTranspose {
         count
     }
 
-    /// Passive suction on entity collision with front face (`onEntityCollidedWithBlock`).
     pub fn on_entity_collide(
         &mut self,
         items: impl IntoIterator<Item = ItemStack>,
@@ -268,7 +236,6 @@ impl TileTranspose {
         }
     }
 
-    /// Extract 1 item (`inv.a(n, 1)`) from the first non-empty slot in range into the buffer.
     pub fn handle_extract(
         &mut self,
         inv: &mut [Option<ItemStack>],
@@ -297,7 +264,6 @@ impl TileTranspose {
         false
     }
 
-    /// Extract a full stack from the first non-empty slot in range into the buffer.
     pub fn handle_extract_stack(
         &mut self,
         inv: &mut [Option<ItemStack>],
@@ -319,9 +285,6 @@ impl TileTranspose {
         false
     }
 
-    /// Redstone pulse handler (`onBlockNeighborChange`).
-    /// Returns `true` if a rising edge occurred while inactive, indicating that suction
-    /// or inventory extraction should be executed.
     pub fn on_neighbor_change(&mut self, powered: bool) -> bool {
         if powered {
             if !self.flags.powered {
@@ -341,8 +304,6 @@ impl TileTranspose {
         false
     }
 
-    /// Drain items from buffer into the rear tube or inventory.
-    /// If an item is refused, the buffer is marked plugged.
     pub fn drain_buffer(&mut self, handle_item: &mut dyn FnMut(&BufferedItem) -> bool) {
         while let Some(last) = self.buffer.last() {
             if !handle_item(last) {
@@ -356,8 +317,6 @@ impl TileTranspose {
         }
     }
 
-    /// Tick handler (`onTileTick`).
-    /// Returns `true` when the active state changed (client block update needed).
     pub fn on_tile_tick(&mut self, handle_item: &mut dyn FnMut(&BufferedItem) -> bool) -> bool {
         self.scheduled_tick = None;
         if !self.buffer.is_empty() {
@@ -376,14 +335,9 @@ impl TileTranspose {
         }
     }
 
-    /// Drop all items stored in buffer on block break.
     pub fn take_all_for_drop(&mut self) -> Vec<ItemStack> {
         self.buffer.take_all_for_drop()
     }
-
-    // ------------------------------------------------------------------------
-    // Packet Synchronization (Packet 211, subId = 7)
-    // ------------------------------------------------------------------------
 
     pub fn write_to_packet(&self) -> [u8; 2] {
         [self.rotation as u8, self.flags.to_bits()]
@@ -423,10 +377,6 @@ impl TileTranspose {
         }
         self.read_from_packet(&pkt.body)
     }
-
-    // ------------------------------------------------------------------------
-    // NBT Persistence
-    // ------------------------------------------------------------------------
 
     pub fn write_nbt(&mut self, nbt: &mut HashMap<String, String>) {
         nbt.insert("rot".into(), (self.rotation as u8).to_string());
@@ -547,7 +497,6 @@ mod tests {
         assert!(t.flags.active);
         assert!(t.flags.powered);
 
-        // Vacuum a dropped item stack into rear tube
         let sucked = t.suck_item(ItemStack::new("minecraft:redstone", 4), &mut |b| {
             routed.push((b.item.item_id.clone(), b.item.count));
             true
@@ -602,7 +551,6 @@ mod tests {
         assert!(t.tube_item_can_enter(Direction::South, TUBE_STATE_ENTER));
         assert!(!t.tube_item_can_enter(Direction::North, TUBE_STATE_ENTER));
 
-        // Enter through front
         let mut routed = Vec::new();
         let entered = t.tube_item_enter(
             Direction::South,
@@ -640,7 +588,6 @@ mod tests {
         assert!(restored.flags.charged);
         assert!(!restored.flags.powered);
 
-        // Frame packet roundtrip
         let frame_pkt = t.frame_packet();
         let mut frame_restored = TileTranspose::new(Direction::Down);
         assert!(frame_restored.handle_frame_packet(&frame_pkt).is_ok());

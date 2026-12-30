@@ -1,15 +1,3 @@
-//! Block-entity glue for the breaker, igniter and deployer.
-//!
-//! The horizon native hooks give a block entity only its own NBT/items and a per-tick call:
-//! no neighbour-change event and no world access. The engine layer therefore talks to these
-//! machines through NBT keys:
-//!
-//! * in: `powered` ("1" when any face receives redstone), `front_drops` (breaker, `id*count;..`
-//!   of what the block in front drops, absent when it cannot be broken);
-//! * out: `front_action` (`break`, `fire`, `extinguish`, `deploy`), `active`, `flags`, `sched`.
-//!
-//! Each tick consumes `powered`/`front_drops`, runs the pure state machine, and republishes.
-
 use super::base::MachineFlags;
 use super::breaker::{BufferedItem, TileBreaker};
 use super::deployer::TileDeployer;
@@ -22,7 +10,6 @@ pub const BREAKER: &str = "rustpower_2:block_breaker";
 pub const IGNITER: &str = "rustpower_2:igniter";
 pub const DEPLOYER: &str = "rustpower_2:deployer";
 
-/// True for the three machines this glue ticks.
 pub fn is_glued(id: &str) -> bool {
     matches!(id, BREAKER | IGNITER | DEPLOYER)
 }
@@ -52,7 +39,6 @@ fn save_common(nbt: &mut HashMap<String, String>, f: MachineFlags, s: Option<u32
     };
 }
 
-/// Counts a pending scheduled tick down; true when it fires this tick.
 fn due(s: &mut Option<u32>) -> bool {
     match s {
         Some(t) if *t <= 1 => true,
@@ -94,7 +80,7 @@ pub fn tick_breaker(e: &mut ModBlockEntity) {
     t.buffer.plugged = e.nbt.get("plugged").is_some_and(|v| v == "1");
     let powered = powered_in(&mut e.nbt);
     let drops = e.nbt.remove("front_drops").map(|d| parse_stacks(&d));
-    // The rear tube/chest handoff is the engine's; until it accepts, items stay buffered.
+
     let mut refuse = |_: &BufferedItem| false;
     let out = t.on_neighbor_change(powered, drops, &mut refuse);
     if out.remove_front_block {
@@ -137,8 +123,6 @@ pub fn tick_igniter(e: &mut ModBlockEntity) {
     e.data = vec![i32::from(t.flags.active)];
 }
 
-/// The deployer's use of a stack is the engine's (fake player); `front_used` = slot index the
-/// engine reports it used, applied on the next tick by consuming one item.
 pub fn tick_deployer(e: &mut ModBlockEntity) {
     let mut t = TileDeployer::new(rotation(&e.nbt));
     t.flags = flags(&e.nbt);
@@ -154,7 +138,7 @@ pub fn tick_deployer(e: &mut ModBlockEntity) {
         .and_then(|v| v.parse::<usize>().ok());
     let mut deploy = false;
     t.on_neighbor_change(powered, &mut |slot, s| {
-        // Request the use; stacks are only reduced once the engine confirms via `front_used`.
+
         deploy = true;
         let _ = (slot, &s);
         false

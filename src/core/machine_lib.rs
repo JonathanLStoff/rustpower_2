@@ -1,25 +1,17 @@
-//! `MachineLib` port: sided inventory ranges, stack insertion, item comparison and the
-//! `FilterMap` matching algorithms used by the logistics machines (filter, sorter, retriever...).
-//!
-//! Pure logic over slices of `Option<ItemStack>`; the engine glue hands in the slots.
-
 use rekkit_core::inventory::ItemStack;
 
-/// Per-item facts `compareItem` needs from the item registry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ItemMeta {
-    /// `Item.getHasSubtypes()`: damage selects a distinct item.
+
     pub has_subtypes: bool,
-    /// `ItemStack.getMaxDamage()` (0 for undamageable items).
+
     pub max_damage: u32,
 }
 
-/// Looks item facts up by id.
 pub trait ItemCatalog {
     fn meta(&self, item_id: &str) -> ItemMeta;
 }
 
-/// Catalog where no item has subtypes or durability.
 pub struct PlainCatalog;
 impl ItemCatalog for PlainCatalog {
     fn meta(&self, _: &str) -> ItemMeta {
@@ -30,7 +22,6 @@ impl ItemCatalog for PlainCatalog {
     }
 }
 
-/// `MachineLib.compareItem`: 0 means "the same item" for filtering purposes.
 pub fn compare_item(a: &ItemStack, b: &ItemStack, cat: &dyn ItemCatalog) -> i32 {
     if a.item_id != b.item_id {
         return if a.item_id < b.item_id { -1 } else { 1 };
@@ -57,7 +48,6 @@ pub fn compare_item(a: &ItemStack, b: &ItemStack, cat: &dyn ItemCatalog) -> i32 
 
 pub type Slots = [Option<ItemStack>];
 
-/// Slot window of a sided inventory (`getStartInventorySide` / `getSizeInventorySide`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SlotRange {
     pub start: usize,
@@ -72,8 +62,6 @@ impl SlotRange {
         }
     }
 
-    /// `getSideInventory`/`addToInventoryCore`: the side window when the inventory is sided,
-    /// otherwise the whole inventory. The window is clamped to the inventory.
     pub fn for_side(total: usize, sided: Option<(usize, usize)>) -> Self {
         match sided {
             Some((start, len)) => {
@@ -96,9 +84,6 @@ fn occupied(s: &Option<ItemStack>) -> Option<&ItemStack> {
     s.as_ref().filter(|i| i.count != 0)
 }
 
-/// `addToInventoryCore(inv, ist, start, len, act)`. With `act == false` only reports whether
-/// something would fit. With `act` the stack is merged then placed; `ist` keeps what did not fit.
-/// `limit` is the inventory stack limit (`getInventoryStackLimit`).
 pub fn add_to_inventory(
     inv: &mut Slots,
     ist: &mut ItemStack,
@@ -152,8 +137,6 @@ pub fn add_to_inventory(
     false
 }
 
-/// Pattern table: every non-empty template slot, grouped by "same item" (per `compare_item`),
-/// each group listing its slot indices in ascending order.
 pub struct FilterMap<'a> {
     pub filter: Vec<Option<ItemStack>>,
     groups: Vec<(ItemStack, Vec<usize>)>,
@@ -181,7 +164,6 @@ impl<'a> FilterMap<'a> {
         }
     }
 
-    /// `makeFilterMap(ist, st, ln)`.
     pub fn from_range(filter: &Slots, start: usize, len: usize, cat: &'a dyn ItemCatalog) -> Self {
         Self::new(&filter[start..start + len], cat)
     }
@@ -201,7 +183,6 @@ impl<'a> FilterMap<'a> {
         self.slots_for(ist).is_some()
     }
 
-    /// First template slot matching `ist`, or -1.
     pub fn first_match(&self, ist: &ItemStack) -> i32 {
         self.slots_for(ist).map_or(-1, |v| v[0] as i32)
     }
@@ -210,7 +191,6 @@ impl<'a> FilterMap<'a> {
         self.filter[i].as_ref().map_or(0, |s| s.count)
     }
 
-    /// `genMatchCounts`: wanted total per group, stored at the group's first slot.
     pub fn gen_match_counts(&self) -> Vec<u32> {
         let mut tr = vec![0; self.filter.len()];
         for (_, slots) in &self.groups {
@@ -219,7 +199,6 @@ impl<'a> FilterMap<'a> {
         tr
     }
 
-    /// `decMatchCount`: takes up to `ist.count` from the remaining wanted count.
     pub fn dec_match_count(&self, mc: &mut [u32], ist: &ItemStack) -> u32 {
         let Some(v) = self.slots_for(ist) else {
             return 0;
@@ -230,7 +209,6 @@ impl<'a> FilterMap<'a> {
         tr
     }
 
-    /// `decMatchCounts` over an inventory window.
     pub fn dec_match_counts(&self, mc: &mut [u32], inv: &Slots, range: SlotRange) {
         for n in range.indices().take_while(|&n| n < inv.len()) {
             if let Some(s) = occupied(&inv[n]) {
@@ -239,7 +217,6 @@ impl<'a> FilterMap<'a> {
         }
     }
 
-    /// `matchOneStack`: does the window hold template slot `pos` (any item when it is empty)?
     pub fn match_one_stack(&self, inv: &Slots, range: SlotRange, pos: usize) -> bool {
         let matchst = self.filter[pos].as_ref();
         let mut fc = matchst.map_or(1, |m| m.count) as i64;
@@ -257,7 +234,6 @@ impl<'a> FilterMap<'a> {
         false
     }
 
-    /// `matchAnyStack`: first template slot whose wanted count the window satisfies, or -1.
     pub fn match_any_stack(&self, inv: &Slots, range: SlotRange) -> i32 {
         let mut mc = vec![0u32; self.filter.len()];
         for n in range.indices().take_while(|&n| n < inv.len()) {
@@ -275,8 +251,6 @@ impl<'a> FilterMap<'a> {
         -1
     }
 
-    /// `matchAnyStackCol`: like `match_any_stack` restricted to sorter column `col`
-    /// (slot `m` is column `m & 7`, row `m >> 3`).
     pub fn match_any_stack_col(&self, inv: &Slots, range: SlotRange, col: usize) -> i32 {
         let mut mc = [0u32; 5];
         for n in range.indices().take_while(|&n| n < inv.len()) {
@@ -298,7 +272,6 @@ impl<'a> FilterMap<'a> {
         -1
     }
 
-    /// `matchAllCol`: every non-empty template of column `col` is satisfied (and one exists).
     pub fn match_all_col(&self, inv: &Slots, range: SlotRange, col: usize) -> bool {
         let mut mc = [0u32; 5];
         for n in range.indices().take_while(|&n| n < inv.len()) {
@@ -338,7 +311,6 @@ impl<'a> FilterMap<'a> {
     }
 }
 
-/// `emptyInventory`.
 pub fn empty_inventory(inv: &Slots, range: SlotRange) -> bool {
     range
         .indices()
@@ -346,7 +318,6 @@ pub fn empty_inventory(inv: &Slots, range: SlotRange) -> bool {
         .all(|n| occupied(&inv[n]).is_none())
 }
 
-/// `collectOneStack`: removes and returns the wanted stack (first stack when `matchst` is None).
 pub fn collect_one_stack(
     inv: &mut Slots,
     range: SlotRange,
@@ -362,7 +333,7 @@ pub fn collect_one_stack(
         let Some(m) = matchst else {
             return inv[n].take();
         };
-        // Items that only look alike (another name, other contents) stay apart.
+
         if tr.as_ref().is_some_and(|t| !t.can_merge(s)) {
             continue;
         }
@@ -509,8 +480,8 @@ mod tests {
     #[test]
     fn column_matching() {
         let mut f: Vec<Option<ItemStack>> = vec![None; 40];
-        f[2] = st("a", 2); // row 0 col 2
-        f[10] = st("b", 1); // row 1 col 2
+        f[2] = st("a", 2);
+        f[10] = st("b", 1);
         let fm = FilterMap::new(&f, &PlainCatalog);
         let inv = vec![st("a", 2), st("b", 1)];
         assert_eq!(fm.match_any_stack_col(&inv, all(2), 2), 2);

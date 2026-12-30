@@ -1,32 +1,24 @@
-//! Igniter (`rustpower_2:igniter`): port of `TileIgniter` (machine meta 12).
-//!
-//! Pure logic. The engine layer applies the returned [`FireAction`] to the block in front.
-
 use super::base::MachineFlags;
 use rekkit_core::side::Direction;
 use serde::{Deserialize, Serialize};
 
-/// Ticks between a state change and the settle tick.
 pub const IGNITER_DELAY: u32 = 5;
 
-/// What to do to the block in front (`fireAction`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FireAction {
-    /// Place fire if the front block is air.
+
     PlaceFireIfAir,
-    /// Remove the front block if it is fire.
+
     ExtinguishIfFire,
 }
 
-/// Result of a neighbour change or tick.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct IgniterOutcome {
     pub action: Option<FireAction>,
-    /// Block state changed and must be synced to clients.
+
     pub update_block: bool,
 }
 
-/// `TileIgniter`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TileIgniter {
     pub rotation: Direction,
@@ -43,7 +35,6 @@ impl TileIgniter {
         }
     }
 
-    /// The side acted on (`Rotation ^ 1`).
     pub fn front(&self) -> Direction {
         self.rotation.opposite()
     }
@@ -56,7 +47,6 @@ impl TileIgniter {
         }
     }
 
-    /// `onBlockNeighborChange`; `powered` is the redstone state on any face.
     pub fn on_neighbor_change(&mut self, powered: bool) -> IgniterOutcome {
         let none = IgniterOutcome::default();
         if powered {
@@ -86,12 +76,10 @@ impl TileIgniter {
         }
     }
 
-    /// `isOnFire`: only a rotation-0 igniter, while active, burns its faces.
     pub fn is_on_fire(&self, _face: Direction) -> bool {
         self.rotation == Direction::Down && self.flags.active
     }
 
-    /// `onTileTick`.
     pub fn on_tile_tick(&mut self) -> IgniterOutcome {
         self.scheduled_tick = None;
         self.flags.delay = false;
@@ -116,7 +104,7 @@ mod tests {
         let o = i.on_neighbor_change(true);
         assert_eq!(o.action, Some(FireAction::PlaceFireIfAir));
         assert!(i.flags.active && i.flags.delay);
-        // unpowered inside the delay: no action yet
+
         assert_eq!(i.on_neighbor_change(false).action, None);
         assert!(i.flags.active);
         let o = i.on_tile_tick();

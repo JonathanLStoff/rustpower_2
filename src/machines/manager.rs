@@ -1,7 +1,3 @@
-//! The manager (`TileManager`): keeps the inventory in front of it stocked as its 24 template
-//! slots say. It sends the excess into the tube behind, takes what comes by, and asks managers
-//! of a lower priority on the same network for what is short.
-
 use crate::core::machine_lib::{FilterMap, ItemCatalog, SlotRange, Slots};
 use crate::machine::base::MachineFlags;
 use crate::machine::breaker::TubeBuffer;
@@ -9,22 +5,20 @@ use crate::machines::sorter::color_to_tag;
 use crate::ItemStack;
 use std::collections::HashMap;
 
-/// Template slots.
 pub const MANAGER_SLOTS: usize = 24;
-/// It rests below this voltage.
+
 pub const MANAGER_MIN_VOLTAGE: f64 = 60.0;
-/// Power for each item it moves.
+
 pub const MANAGER_POWER_PER_ITEM: u32 = 25;
-/// Power for each request it makes.
+
 pub const MANAGER_POWER_PER_REQUEST: f64 = 100.0;
 
-/// `TileManager`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TileManager {
     pub contents: [Option<ItemStack>; MANAGER_SLOTS],
-    /// 0 keeps the template's counts; 1 takes any amount of the template's items.
+
     pub mode: u8,
-    /// 0 for any colour, else 1..=16.
+
     pub color: u8,
     pub priority: u32,
     pub flags: MachineFlags,
@@ -32,7 +26,7 @@ pub struct TileManager {
     pub scheduled_tick: Option<u32>,
     pub voltage: f64,
     pub power_drawn: f64,
-    /// The template slot requests start from, so that one it cannot get does not hold up the rest.
+
     pub turn: usize,
 }
 
@@ -54,7 +48,7 @@ impl Default for TileManager {
 }
 
 impl TileManager {
-    /// A manager from its slots and saved state.
+
     pub fn load(items: &Slots, nbt: &HashMap<String, String>, voltage: f64) -> Self {
         let number = |key: &str| nbt.get(key).and_then(|v| v.parse::<u32>().ok());
         let buffer = nbt.get("buffer").and_then(|v| serde_json::from_str(v).ok());
@@ -72,7 +66,6 @@ impl TileManager {
         }
     }
 
-    /// Saves what a tick changes; its settings are the screen's.
     pub fn save(&self, nbt: &mut HashMap<String, String>) {
         nbt.insert("flags".into(), self.flags.to_bits().to_string());
         nbt.insert("turn".into(), self.turn.to_string());
@@ -92,7 +85,6 @@ impl TileManager {
         self.voltage >= MANAGER_MIN_VOLTAGE
     }
 
-    /// What `inv` is short of, by template slot.
     fn short(&self, inv: &Slots, cat: &dyn ItemCatalog) -> Vec<u32> {
         let map = FilterMap::new(&self.contents, cat);
         let mut counts = map.gen_match_counts();
@@ -100,8 +92,6 @@ impl TileManager {
         counts
     }
 
-    /// How many of `item`, coming by in a tube with `color`, go into `inv` (`handleTubeItem`).
-    /// Only items another manager sent carry a priority, and those go straight to it.
     pub fn takes(&self, item: &ItemStack, color: u8, inv: &Slots, cat: &dyn ItemCatalog) -> u32 {
         if !self.charged() || color != self.color && self.color != 0 && color != 0 {
             return 0;
@@ -117,8 +107,6 @@ impl TileManager {
         map.dec_match_count(&mut self.short(inv, cat), item)
     }
 
-    /// The slot of `inv` this manager gives up for `wanted`, asked for by a manager of `color`
-    /// and `priority` (`requestTubeItem`).
     pub fn supplies(
         &self,
         wanted: &ItemStack,
@@ -143,8 +131,6 @@ impl TileManager {
         })
     }
 
-    /// `scanInventory`: moves one excess stack out of `inv` into the buffer, or returns what to
-    /// ask the network for, at most two stacks a time.
     pub fn scan(&mut self, inv: Option<&mut Slots>, cat: &dyn ItemCatalog) -> Vec<ItemStack> {
         let Some(inv) = inv.filter(|_| self.charged()) else {
             return Vec::new();
@@ -192,12 +178,11 @@ impl TileManager {
                 }
             }
         }
-        // It signals while everything it keeps is there.
+
         self.flags.powered = stocked;
         requests
     }
 
-    /// One game tick; true when `scan` is due.
     pub fn tick(&mut self, drain: &mut dyn FnMut(&mut TubeBuffer)) -> bool {
         match self.scheduled_tick {
             Some(t) if t <= 1 => self.scheduled_tick = None,

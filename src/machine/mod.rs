@@ -1,5 +1,3 @@
-//! RustPower 2 machine blocks.
-
 pub mod alloy_furnace;
 pub mod backplane;
 pub mod base;

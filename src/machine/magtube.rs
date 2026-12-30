@@ -1,51 +1,41 @@
-//! Magtube (`TileMagTube`) and Accelerator (`TileAccel`) with the `TubeFlow` item stepping they share.
-//!
-//! Pure logic. A tube item advances `power + 16` progress per tick and crosses into the next block at
-//! 128. A plain item has power 0 (8 ticks per block); the accelerator gives it power 255, which
-//! decays by one per block, so a capsule crosses a block per tick at first. The engine layer hands
-//! finished items to the neighbour tube and reads the voltage from the blutricity grid.
-
 use crate::wiring::blutricity::BlueConductor;
 use crate::ItemStack;
 use serde::{Deserialize, Serialize};
 
-/// Progress at which an item leaves the block (`TubeFlow.update`).
 pub const TUBE_PROGRESS_DONE: i32 = 128;
-/// Progress every item gains per tick regardless of power.
+
 pub const TUBE_BASE_STEP: i32 = 16;
-/// `TileMagTube.getSpeed()`.
+
 pub const MAGTUBE_SPEED: i32 = 128;
-/// Power given to an accelerated capsule.
+
 pub const ACCEL_CAPSULE_POWER: i16 = 255;
-/// Minimum voltage for the accelerator to work.
+
 pub const ACCEL_MIN_VOLTAGE: f64 = 60.0;
-/// W-t drawn per item in the stack.
+
 pub const ACCEL_POWER_PER_ITEM: f64 = 100.0;
-/// `getTubeConClass` of the accelerator; plain tubes are below, magtubes `18 + paint`.
+
 pub const ACCEL_CON_CLASS: i32 = 17;
-/// `getTubeConClass` base of a magtube.
+
 pub const MAGTUBE_CON_CLASS_BASE: i32 = 18;
-/// Cover id class (`Covers[i] >> 8`) below which a cover blocks the tube side.
+
 pub const COVER_BLOCKING_CLASS: u16 = 3;
-/// Extended id of `TileMagTube` / `TileAccel`.
+
 pub const MAGTUBE_EXTENDED_ID: u8 = 11;
 pub const ACCEL_EXTENDED_ID: u8 = 2;
 
-/// Magtube centre part bounds, in sixteenths (`setPartBounds`, part 29).
 pub const MAGTUBE_CORE_BOUNDS: [f32; 6] = [2.0, 2.0, 2.0, 14.0, 14.0, 14.0];
 
-/// `TubeItem`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TubeItem {
     pub item: ItemStack,
     pub progress: i32,
     pub mode: u8,
-    /// Side 0..5 (opposite is `side ^ 1`).
+
     pub side: u8,
     pub color: u8,
     pub power: i16,
     pub scheduled: bool,
-    /// Routing priority (`TubeItem.priority`); 0 once the preferred pass failed.
+
     #[serde(default)]
     pub priority: i32,
 }
@@ -65,16 +55,15 @@ impl TubeItem {
     }
 }
 
-/// Magtube tile state.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct MagTube {
-    /// Per side, the cover id when one is fitted.
+
     pub covers: [Option<u16>; 6],
     pub paint_color: u8,
 }
 
 impl MagTube {
-    /// `getTubeConnectableSides`: all six, minus sides sealed by a low-class cover.
+
     pub fn connectable_sides(&self) -> u8 {
         let mut tr = 63u8;
         for (i, c) in self.covers.iter().enumerate() {
@@ -92,13 +81,11 @@ impl MagTube {
     }
 }
 
-/// `recache` bits: forward plain, forward magnetic, back plain, back magnetic.
 pub const CON_FWD_TUBE: u8 = 1;
 pub const CON_FWD_MAG: u8 = 2;
 pub const CON_BACK_TUBE: u8 = 4;
 pub const CON_BACK_MAG: u8 = 8;
 
-/// Classify one neighbour by its tube connection class (`None` = no tube there).
 pub fn neighbour_bits(class: Option<i32>, plain: u8, mag: u8) -> u8 {
     match class {
         Some(c) if c < ACCEL_CON_CLASS => plain,
@@ -107,17 +94,16 @@ pub fn neighbour_bits(class: Option<i32>, plain: u8, mag: u8) -> u8 {
     }
 }
 
-/// Accelerator tile state (`TileAccel`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Accelerator {
-    /// Facing side 0..5; it connects tubes on this side and the opposite.
+
     pub rotation: u8,
     pub contents: Vec<TubeItem>,
     pub charged: bool,
     pub has_changed: bool,
-    /// Cached neighbour bits; `None` = needs `recache`.
+
     pub con_cache: Option<u8>,
-    /// Not serialised with the tile; saved with [`Accelerator::save_cond`].
+
     #[serde(skip, default = "BlueConductor::panel")]
     pub cond: BlueConductor,
 }
@@ -134,7 +120,6 @@ impl Accelerator {
         }
     }
 
-    /// `getTubeConnectableSides`: `3 << (Rotation & 6)`.
     pub fn connectable_sides(&self) -> u8 {
         3 << (self.rotation & 6)
     }
@@ -149,19 +134,17 @@ impl Accelerator {
         }
     }
 
-    /// `recache`, given the connection classes of the forward and backward neighbours.
     pub fn recache(&mut self, forward: Option<i32>, backward: Option<i32>) {
         self.con_cache = Some(
             neighbour_bits(forward, CON_FWD_TUBE, CON_FWD_MAG)
                 | neighbour_bits(backward, CON_BACK_TUBE, CON_BACK_MAG),
         );
     }
-    /// A neighbour changed: the cache is rebuilt on the next use.
+
     pub fn on_neighbor_change(&mut self) {
         self.con_cache = None;
     }
 
-    /// `tubeItemEnter`: only in state 0 and through the two axis faces.
     pub fn tube_item_enter(&mut self, side: u8, state: u8, mut ti: TubeItem) -> bool {
         if state != 0 || (side != self.rotation && side != (self.rotation ^ 1)) {
             return false;
@@ -176,7 +159,7 @@ impl Accelerator {
     pub fn tube_weight(&self) -> u32 {
         0
     }
-    /// `addTubeItem`: an item handed over by a neighbouring flow.
+
     pub fn add_tube_item(&mut self, mut ti: TubeItem) {
         ti.side ^= 1;
         self.add(ti);
@@ -188,8 +171,6 @@ impl Accelerator {
         self.has_changed = true;
     }
 
-    /// `flow.schedule`: turn the item round and, if the exit leads to a magtube and the grid holds at
-    /// least 60 V, draw 100 W-t per item and give it capsule power.
     fn schedule(&mut self, ti: &mut TubeItem, tick: u64) {
         ti.scheduled = true;
         ti.progress = 0;
@@ -208,8 +189,6 @@ impl Accelerator {
         }
     }
 
-    /// `TubeFlow.update` + the charge light. Returns items that finished and must go to the neighbour
-    /// on `ti.side`.
     pub fn tick(&mut self, tick: u64) -> Vec<TubeItem> {
         let mut out = Vec::new();
         let mut keep = Vec::with_capacity(self.contents.len());
@@ -240,7 +219,6 @@ impl Accelerator {
         out
     }
 
-    /// Save the conductor's charge (NBT-style key/value map).
     pub fn save_cond(&self, nbt: &mut std::collections::HashMap<String, String>) {
         self.cond.save(nbt);
     }
@@ -248,7 +226,6 @@ impl Accelerator {
         self.cond.load(nbt);
     }
 
-    /// `onRemove`: everything inside drops.
     pub fn take_all_for_drop(&mut self) -> Vec<ItemStack> {
         self.contents.drain(..).map(|t| t.item).collect()
     }
@@ -301,7 +278,7 @@ mod tests {
         let mut a = Accelerator::new(2);
         a.recache(Some(18), Some(3));
         a.tube_item_enter(3, 0, TubeItem::new(3, stack(4)));
-        // first leg: 128/16 = 8 ticks to schedule
+
         for t in 0..7 {
             assert!(a.tick(t).is_empty());
         }
@@ -323,7 +300,7 @@ mod tests {
             done.extend(a.tick(t));
         }
         assert_eq!(done.len(), 1);
-        // first leg 8 ticks, second leg 1 tick at power 255 -> done well within 20 ticks
+
         assert_eq!(done[0].power, ACCEL_CAPSULE_POWER - 1);
         assert!(a.cond.vcap < 100.0 || a.cond.icap != 0.0);
     }
@@ -331,7 +308,7 @@ mod tests {
     #[test]
     fn low_voltage_or_plain_exit_gives_no_power() {
         let mut a = Accelerator::new(2);
-        a.recache(Some(3), None); // forward is a plain tube
+        a.recache(Some(3), None);
         a.cond.vcap = 100.0;
         a.cond.last_tick = 1;
         a.tube_item_enter(3, 0, TubeItem::new(3, stack(1)));

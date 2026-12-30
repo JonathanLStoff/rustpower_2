@@ -1,49 +1,38 @@
-//! Grate (`rustpower_2:grate`): port of `TileGrate` (machine panel meta 3) and its `GratePathfinder`.
-//!
-//! Pure logic. Under suction (pressure below -100) the grate maps the connected body of
-//! liquid in front of it and drains it into its buffer; under pressure (above 100) it
-//! pours the buffer into the nearest free spot of a connected body. The engine layer
-//! implements [`GrateWorld`] for the real blocks.
-
 use super::pipe::{FluidBuffer, FluidBufferTag, PIPE_MAX_LEVEL, PRESSURE_FLOW};
 use crate::WorldCoord;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 
-/// Ticks between grate work steps (`scheduleTick(5)`).
 pub const GRATE_TICK_DELAY: u32 = 5;
-/// Pressure beyond which the grate acts.
+
 pub const GRATE_THRESHOLD: i32 = 100;
-/// Search steps per tick while mapping a body of liquid.
+
 pub const MAP_TRIES: usize = 400;
-/// Search steps per tick while looking for a spot to pour.
+
 pub const DUMP_TRIES: usize = 2000;
-/// Mapping stops growing past this many known source cells.
+
 pub const MAP_LIMIT: usize = 32768;
-/// Level of a full liquid block.
+
 pub const FULL_BLOCK: i32 = 1000;
 
-/// The world as the grate sees it (`PipeLib.getLiquidId` and `FluidClass`).
 pub trait GrateWorld {
-    /// `PipeLib.getLiquidId`: fluid id of the liquid block at `pos`, 0 if none.
+
     fn liquid_id(&self, pos: WorldCoord) -> i32;
-    /// `FluidClass.getFluidId` for the class of `fluid_id`: `fluid_id` if the block at `pos`
-    /// holds that fluid, otherwise something else (0).
+
     fn fluid_id_at(&self, fluid_id: i32, pos: WorldCoord) -> i32;
-    /// `FluidClass.getFluidLevel` (0..=1000).
+
     fn fluid_level(&self, fluid_id: i32, pos: WorldCoord) -> i32;
-    /// `FluidClass.setFluidLevel`; false if the block cannot take it.
+
     fn set_fluid_level(&mut self, fluid_id: i32, pos: WorldCoord, level: i32) -> bool;
-    /// `FluidClass.getFluidQuanta`: buffer units one placed block costs; 0 for an unknown fluid.
+
     fn quanta(&self, fluid_id: i32) -> i32;
-    /// The block at `pos` is air.
+
     fn is_air(&self, pos: WorldCoord) -> bool;
-    /// Set the block at `pos` to air.
+
     fn remove_block(&mut self, pos: WorldCoord);
 }
 
-/// `FluidCoord`: a position and its step distance from the grate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FluidCoord {
     pub wc: WorldCoord,
@@ -51,7 +40,7 @@ pub struct FluidCoord {
 }
 
 impl FluidCoord {
-    /// `compareTo`: lowest y first, then nearest (ties broken by position for determinism).
+
     fn natural_key(&self) -> (i32, i32, WorldCoord) {
         (self.wc.y, self.dist, self.wc)
     }
@@ -68,16 +57,14 @@ impl PartialOrd for FluidCoord {
     }
 }
 
-/// Which queue order the search work set uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum WorkOrder {
-    /// `SimpleComparator`: nearest first (suck mapping).
+
     ByDistance,
-    /// `FluidCoord.compareTo`: lowest first (pouring, `checkVertical`).
+
     ByHeight,
 }
 
-/// `GratePathfinder`.
 #[derive(Debug, Clone)]
 pub struct GratePathfinder {
     pub start_pos: WorldCoord,
@@ -86,9 +73,9 @@ pub struct GratePathfinder {
     backlink: HashMap<WorldCoord, WorldCoord>,
     work_dist: BinaryHeap<Reverse<(i32, WorldCoord)>>,
     work_height: BinaryHeap<Reverse<FluidCoord>>,
-    /// `allset`: mapped source cells, highest (then farthest) first.
+
     all: BinaryHeap<FluidCoord>,
-    /// Set when the original called `restartPath()`: the caller must drop this search.
+
     pub restart: bool,
 }
 
@@ -127,12 +114,10 @@ impl GratePathfinder {
         }
     }
 
-    /// Mapped source cells left to drain.
     pub fn mapped(&self) -> usize {
         self.all.len()
     }
 
-    /// `start`: seeds the search from the sides in the `sides` mask with a known fluid.
     pub fn start(&mut self, wc: WorldCoord, fluid_id: i32, sides: u8) {
         self.fluid_id = fluid_id;
         self.start_pos = wc;
@@ -145,7 +130,6 @@ impl GratePathfinder {
         }
     }
 
-    /// `startSuck`: as `start`, but the fluid is whatever liquid sits on those sides.
     pub fn start_suck(&mut self, world: &dyn GrateWorld, wc: WorldCoord, sides: u8) -> bool {
         self.fluid_id = 0;
         self.start_pos = wc;
@@ -163,7 +147,6 @@ impl GratePathfinder {
         self.fluid_id != 0
     }
 
-    /// `isConnected`: the chain of back-links from `wc` reaches the grate through that fluid.
     pub fn is_connected(&self, world: &dyn GrateWorld, mut wc: WorldCoord) -> bool {
         if wc == self.start_pos {
             return true;
@@ -204,7 +187,6 @@ impl GratePathfinder {
         }
     }
 
-    /// `tryDumpFluid`: returns the part of `level` still unplaced (0 = all placed).
     pub fn try_dump_fluid(
         &mut self,
         world: &mut dyn GrateWorld,
@@ -242,7 +224,6 @@ impl GratePathfinder {
         level
     }
 
-    /// `tryMapFluid`: true when mapping is finished (or capped) and sucking may begin.
     pub fn try_map_fluid(&mut self, world: &dyn GrateWorld, tries: usize) -> bool {
         if self.all.len() > MAP_LIMIT {
             return true;
@@ -261,7 +242,6 @@ impl GratePathfinder {
         false
     }
 
-    /// `trySuckFluid`: drains up to `level` from the highest mapped cells; returns what was taken.
     pub fn try_suck_fluid(&mut self, world: &mut dyn GrateWorld, level: i32) -> i32 {
         let mut tr = 0;
         while let Some(&nc) = self.all.peek() {
@@ -295,7 +275,6 @@ impl GratePathfinder {
     }
 }
 
-/// Search state (`searchState`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SearchState {
     Idle,
@@ -303,10 +282,9 @@ enum SearchState {
     Pouring,
 }
 
-/// `TileGrate`.
 #[derive(Debug, Clone)]
 pub struct TileGrate {
-    /// Facing (`Rotation`, 0..=5); the grate works on the side it faces.
+
     pub rotation: i32,
     pub buffer: FluidBuffer,
     pub pressure: i32,
@@ -314,7 +292,6 @@ pub struct TileGrate {
     search: Option<GratePathfinder>,
 }
 
-/// Persisted form (`writeToNBT`: `buf`, `pres`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GrateTag {
     pub buf: FluidBufferTag,
@@ -332,17 +309,14 @@ impl TileGrate {
         }
     }
 
-    /// `getPipeConnectableSides` / `getPipeFlangeSides`.
     pub fn pipe_sides(&self) -> u8 {
         1 << self.rotation
     }
 
-    /// `getPipePressure`.
     pub fn pipe_pressure(&self) -> i32 {
         self.pressure
     }
 
-    /// `restartPath`.
     pub fn restart_path(&mut self) {
         self.search = None;
         self.state = SearchState::Idle;
@@ -360,9 +334,6 @@ impl TileGrate {
         self.pressure = t.pres as i32;
     }
 
-    /// The per-tick part of `g()`: takes the pressure of what is in front (`PipeLib.getPressure`
-    /// of the neighbour, `None` if it is not a pipe/tank), and continues mapping.
-    /// Moving liquid to that neighbour is [`TileGrate::flow_to`].
     pub fn tick(&mut self, front_pressure: Option<i32>, world: &dyn GrateWorld) {
         if let Some(pr) = front_pressure {
             self.pressure = pr - pr.signum();
@@ -374,8 +345,6 @@ impl TileGrate {
         }
     }
 
-    /// `PipeLib.movePipeLiquid` towards the pipe in front: this grate's buffer with the
-    /// neighbour's pressure and buffer.
     pub fn flow_to(&mut self, other_pressure: i32, other: &mut FluidBuffer, world_tick: i64) {
         let p1 = self.pressure;
         if p1 < other_pressure {
@@ -406,7 +375,6 @@ impl TileGrate {
         other.add_level(t, qty);
     }
 
-    /// `onTileTick` for a grate at `pos` (every [`GRATE_TICK_DELAY`] ticks): start, advance or finish a search.
     pub fn on_tile_tick_at(
         &mut self,
         pos: WorldCoord,
@@ -544,7 +512,7 @@ mod tests {
     #[test]
     fn suck_drains_source_in_front() {
         let mut w = W::default();
-        // rotation 0 (down): works on every side except below... faces `rotation`, searches the rest
+
         let mut g = TileGrate::new(0);
         w.liquid.insert(pos().coord_step(1), 1000);
         g.pressure = -200;

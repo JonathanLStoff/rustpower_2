@@ -1,6 +1,3 @@
-// What the client draws of a block entity: a gate's pointer or lamps, and what travels in a tube.
-// The server sends it what that takes (`sent`).
-
 use super::world::offset;
 use super::{bridge, gates, pipes, tubes};
 use crate::game;
@@ -14,13 +11,11 @@ use rp2::{Direction, LogicGateKind};
 
 type Draw<'a> = dyn BlockEntityDrawContext + 'a;
 
-/// The atlas keeps vanilla sprites without their namespace.
 const SPRITE: &str = "block/smooth_stone";
-/// Lamps of the bus transceiver, by the four lines each square shows.
+
 const LAMPS: &str = "rustpower_2:block/array1_015";
 const CAPSULE: &str = "rustpower_2:block/tube_capsule";
 
-/// What clients get of a block entity, or None for one they need nothing of.
 pub fn sent(entity: &ModBlockEntity) -> Option<Nbt> {
     gate_sent(entity)
         .or_else(|| tubes::sent(entity))
@@ -28,18 +23,15 @@ pub fn sent(entity: &ModBlockEntity) -> Option<Nbt> {
         .or_else(|| super::computer::sent(entity))
 }
 
-/// Whether a gate of `kind` has a pointer.
 pub fn has(kind: LogicGateKind) -> bool {
     use LogicGateKind::*;
     matches!(kind, Timer | Sequencer | StateCell | Counter)
 }
 
-/// Whether something is drawn on the gate `entity`.
 pub fn on_gate(entity: &ModBlockEntity) -> bool {
     logic::kind(entity.id()).is_some_and(|kind| has(kind) || kind == LogicGateKind::BusTransceiver)
 }
 
-/// What the client needs of the gate to draw its pointer.
 fn gate_sent(entity: &ModBlockEntity) -> Option<Nbt> {
     let kind = logic::kind(entity.id())?;
     let keys: &[&str] = match kind {
@@ -56,7 +48,6 @@ fn gate_sent(entity: &ModBlockEntity) -> Option<Nbt> {
     Some(tag)
 }
 
-/// How far to turn what is drawn with its front to the north, for a gate whose back faces `back`.
 fn turned(back: &str) -> f32 {
     match back {
         "west" => 90.0,
@@ -66,7 +57,6 @@ fn turned(back: &str) -> f32 {
     }
 }
 
-/// Draws the lit lamps of the bus transceiver `entity` over its dark ones.
 fn draw_lamps(entity: &ModBlockEntity, back: &str, draw: &mut Draw<'_>) {
     let swapped = gates::load(LogicGateKind::BusTransceiver, &entity.nbt).dead != 0;
     let lamps = gates::load_transceiver(&entity.nbt).lamps(swapped);
@@ -88,7 +78,6 @@ fn draw_lamps(entity: &ModBlockEntity, back: &str, draw: &mut Draw<'_>) {
     draw.pop();
 }
 
-/// Draws what moves or shines on the gate `entity`, whose back faces `back`: its pointer or lamps.
 pub fn gate(entity: &ModBlockEntity, back: &str, draw: &mut Draw<'_>) {
     if logic::kind(entity.id()) == Some(LogicGateKind::BusTransceiver) {
         return draw_lamps(entity, back, draw);
@@ -107,7 +96,7 @@ pub fn gate(entity: &ModBlockEntity, back: &str, draw: &mut Draw<'_>) {
     draw.rotate_about([0.0, 1.0, 0.0], -turned(back), [0.5; 3]);
     let (x, z) = (0.5 + right, 0.5 - front);
     draw.rotate_about([0.0, 1.0, 0.0], -360.0 * turn, [x, 0.0, z]);
-    // Tip, left, tail and right, as seen from above.
+
     let kite = [(0.0, -0.4), (-0.2, 0.0), (0.0, 0.2), (0.2, 0.0)];
     let point = |(dx, dz): (f32, f32), y: f32| [x + dx, y, z + dz];
     let top = kite.map(|p| point(p, 0.5));
@@ -120,7 +109,6 @@ pub fn gate(entity: &ModBlockEntity, back: &str, draw: &mut Draw<'_>) {
     draw.pop();
 }
 
-/// Draws what is inside a tube (`TileTubeRenderer`): the item, in a box of its tag's colour.
 pub fn load(host: &dyn ClientHost, entity: &ModBlockEntity, draw: &mut Draw<'_>) {
     if tubes::weight(entity.id()).is_none() {
         return;
@@ -138,7 +126,7 @@ pub fn load(host: &dyn ClientHost, entity: &ModBlockEntity, draw: &mut Draw<'_>)
         draw.push();
         draw.translate(at);
         draw.push();
-        // The ground pose lifts an item by two texels and a block by three.
+
         draw.translate([0.5, 0.5 - 2.5 / 16.0, 0.5]);
         let stack = bridge::engine_stack(&ti.item);
         let key = Identifier::parse(&stack.item)
@@ -162,7 +150,7 @@ fn capsule(draw: &mut Draw<'_>, tint: u32) {
     const A: f32 = 0.26;
     const B: f32 = 0.74;
     let uv = [A * 16.0, A * 16.0, B * 16.0, B * 16.0];
-    // Top left, bottom left, bottom right and top right of each face, seen from outside.
+
     let faces = [
         [[A, B, A], [A, B, B], [B, B, B], [B, B, A]],
         [[A, A, B], [A, A, A], [B, A, A], [B, A, B]],

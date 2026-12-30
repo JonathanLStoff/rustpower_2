@@ -1,14 +1,3 @@
-//! Regulator (`rustpower_2:regulator`): port of `TileRegulator` and `ContainerRegulator`.
-//!
-//! Features:
-//! - 27 inventory slots:
-//!   - Slots 0..9: Stocking target template.
-//!   - Slots 9..18: Input buffer / holding slots.
-//!   - Slots 18..27: Excess export filter template.
-//! - Maintains exact item counts in an adjacent inventory using attached pneumatic tubes.
-//! - Blutricity consumption: minimum 60V threshold, 25 W-t per item transferred.
-//! - Chunk reload persistence for all 27 slots, buffer, mode, and color channel.
-
 use crate::core::foundation::{Packet211TileDesc, PacketError};
 use crate::core::machine_lib::{
     add_to_inventory, collect_one_stack, compare_item, FilterMap, ItemCatalog, SlotRange, Slots,
@@ -25,30 +14,28 @@ use rekkit_core::side::Direction;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// Block ID in `rustpower_2`.
 pub const REGULATOR_BLOCK_ID: &str = "rustpower_2:regulator";
-/// Tile entity name in `GameRegistry`.
+
 pub const REGULATOR_TE_NAME: &str = "RPRegulate";
-/// Metadata index in `BlockMachine`.
+
 pub const REGULATOR_METADATA: u8 = 10;
-/// Extended ID index.
+
 pub const REGULATOR_EXTENDED_ID: u8 = 10;
-/// Total number of regulator slots (9 template + 9 buffer + 9 excess filter).
+
 pub const REGULATOR_SLOTS: usize = 27;
-/// Minimum operating voltage in Volts.
+
 pub const REGULATOR_MIN_VOLTAGE: f64 = 60.0;
-/// Power drawn per transferred item unit.
+
 pub const REGULATOR_POWER_PER_ITEM: u32 = 25;
-/// Active delay in ticks.
+
 pub const REGULATOR_ACTIVE_DELAY: u32 = 5;
-/// GUI window dimensions.
+
 pub const GUI_SIZE: [u32; 2] = [211, 167];
-/// GUI title string.
+
 pub const GUI_TITLE: &str = "Regulator";
-/// Input tube entry state.
+
 pub const TUBE_STATE_ENTER: i32 = 1;
 
-/// Convert color index (0..=16) to optional `DyeColor`.
 pub fn color_to_tag(c: u8) -> Option<DyeColor> {
     if c > 0 && c <= 16 {
         Some(DyeColor::from_u8(c - 1))
@@ -57,12 +44,10 @@ pub fn color_to_tag(c: u8) -> Option<DyeColor> {
     }
 }
 
-/// Slot coordinates `[x, y]` for the 27 slots matching `regulator.json`.
 pub fn slot_positions() -> Vec<[f32; 2]> {
     regulator_gui_layout().slots
 }
 
-/// `TileRegulator` state machine.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TileRegulator {
     pub rotation: Direction,
@@ -83,7 +68,7 @@ impl Default for TileRegulator {
 }
 
 impl TileRegulator {
-    /// Create a new Regulator facing `rotation`.
+
     pub fn new(rotation: Direction) -> Self {
         Self {
             rotation,
@@ -98,22 +83,18 @@ impl TileRegulator {
         }
     }
 
-    /// Front face pointing to the regulated adjacent inventory (`Rotation ^ 1`).
     pub fn regulated_inventory_side(&self) -> Direction {
         self.rotation.opposite()
     }
 
-    /// Rear face where pneumatic tube connects (`Rotation`).
     pub fn output_side(&self) -> Direction {
         self.rotation
     }
 
-    /// Tubes connect on the rear face (and optionally front for incoming supply).
     pub fn can_connect_tube(&self, side: Direction) -> bool {
         side == self.rotation || side == self.regulated_inventory_side()
     }
 
-    /// Draw power if voltage is above threshold.
     pub fn draw_power(&mut self, amount: u32) -> bool {
         if self.voltage < REGULATOR_MIN_VOLTAGE {
             return false;
@@ -122,7 +103,6 @@ impl TileRegulator {
         true
     }
 
-    /// What `filter`'s nine slots still want beyond what `inv` holds; None for an empty filter.
     fn missing(filter: &Slots, inv: &Slots, cat: &dyn ItemCatalog) -> Option<Vec<u32>> {
         let map = FilterMap::new(filter, cat);
         if map.size() == 0 {
@@ -133,8 +113,6 @@ impl TileRegulator {
         Some(counts)
     }
 
-    /// A tube bringing `item` to the input side: how many it took into storage (`inCount`, then
-    /// `addToInventoryCore`).
     pub fn accept(&mut self, item: &ItemStack, cat: &dyn ItemCatalog) -> u32 {
         let map = FilterMap::new(&self.contents[..9], cat);
         if !map.contains_key(item) {
@@ -159,7 +137,6 @@ impl TileRegulator {
         }
     }
 
-    /// One game tick. `out` is the inventory behind, None when there is none.
     pub fn tick(
         &mut self,
         out: Option<&Slots>,
@@ -176,8 +153,6 @@ impl TileRegulator {
         }
     }
 
-    /// `onTileTick`: once the inputs in its first nine slots are all in storage, they go out,
-    /// until what is behind holds the outputs in its last nine; then it signals.
     fn on_tile_tick(
         &mut self,
         out: Option<&Slots>,
@@ -222,7 +197,6 @@ impl TileRegulator {
         }
     }
 
-    /// `handleTransfer`: all of the storage, or in mode 1 only what is short behind.
     fn transfer(
         &mut self,
         short: Option<Vec<u32>>,
@@ -269,7 +243,6 @@ impl TileRegulator {
         self.scheduled_tick = Some(if self.buffer.is_empty() { 5 } else { 10 });
     }
 
-    /// `drainBuffer`.
     fn drain_buffer(&mut self, handle_item: &mut dyn FnMut(&BufferedItem) -> bool) {
         while let Some(last) = self.buffer.last() {
             if !handle_item(last) {
@@ -284,7 +257,6 @@ impl TileRegulator {
         }
     }
 
-    /// Balance contents between buffer (slots 9..18) and target stocking template (slots 0..9).
     pub fn sync_stocking(
         &mut self,
         adjacent_inv: &mut Slots,
@@ -298,13 +270,12 @@ impl TileRegulator {
         let mut changed = false;
         let end = (range.start + range.len).min(adjacent_inv.len());
 
-        // 1. Move items from buffer (9..18) into adjacent inventory if wanted by template (0..9)
         for i in 0..9 {
             let buf_idx = 9 + i;
             let tmpl_idx = i;
 
             if let Some(template) = self.contents[tmpl_idx].clone() {
-                // Count current items in adjacent inventory matching template
+
                 let current_have: u32 = (range.start..end)
                     .filter_map(|idx| adjacent_inv.get(idx).and_then(|s| s.as_ref()))
                     .filter(|s| compare_item(s, &template, cat) == 0)
@@ -316,7 +287,7 @@ impl TileRegulator {
                     if let Some(buf_item) = &mut self.contents[buf_idx] {
                         if compare_item(buf_item, &template, cat) == 0 {
                             let transfer = needed.min(buf_item.count);
-                            // Deposit into adjacent inventory
+
                             let mut deposited = 0;
                             for slot_opt in &mut adjacent_inv[range.start..end] {
                                 if deposited >= transfer {
@@ -350,7 +321,6 @@ impl TileRegulator {
             }
         }
 
-        // 2. Export excess items into rear tube buffer
         if let Some(excess_item) = self.scan_and_extract_excess(adjacent_inv, range, cat) {
             let count = excess_item.count;
             let tag = color_to_tag(self.color);
@@ -362,7 +332,6 @@ impl TileRegulator {
         changed
     }
 
-    /// Extract excess items exceeding template counts and matching export filter (18..27).
     fn scan_and_extract_excess(
         &mut self,
         adjacent_inv: &mut Slots,
@@ -380,7 +349,7 @@ impl TileRegulator {
                 .sum();
 
             if current_have > template.count {
-                // Check if excess matches export filter
+
                 if export_map.size() == 0 || export_map.contains_key(template) {
                     return collect_one_stack(adjacent_inv, range, Some(template), cat);
                 }
@@ -390,7 +359,6 @@ impl TileRegulator {
         None
     }
 
-    /// Handle incoming tube item entering buffer (slots 9..18) or bounce re-entry.
     pub fn tube_item_enter(
         &mut self,
         side: Direction,
@@ -399,13 +367,12 @@ impl TileRegulator {
         tag: Option<DyeColor>,
         _cat: &dyn ItemCatalog,
     ) -> bool {
-        // Rear bounce re-entry
+
         if side == self.rotation && state == TUBE_STATE_BOUNCE {
             self.buffer.add_bounce(BufferedItem { item, color: tag });
             return true;
         }
 
-        // Incoming stock supplies buffer slots 9..18
         for slot in self.contents.iter_mut().skip(9).take(9) {
             if slot.is_none() {
                 *slot = Some(item);
@@ -424,7 +391,6 @@ impl TileRegulator {
         false
     }
 
-    /// Process GUI networking packet event.
     pub fn handle_gui_event(&mut self, event_id: i32) {
         match event_id {
             BTN_MODE_NEXT => self.mode = (self.mode + 1).rem_euclid(3),
@@ -435,7 +401,6 @@ impl TileRegulator {
         }
     }
 
-    /// Serialize machine state to key-value string map for chunk reload persistence (Level 5 contract).
     pub fn to_nbt(&self) -> HashMap<String, String> {
         let mut map = HashMap::new();
         map.insert("rotation".into(), (self.rotation as u8).to_string());
@@ -454,7 +419,6 @@ impl TileRegulator {
         map
     }
 
-    /// Reconstitute machine state from key-value string map.
     pub fn from_nbt(map: &HashMap<String, String>) -> Self {
         let mut r = Self::new(Direction::North);
         if let Some(rot) = map.get("rotation").and_then(|v| v.parse::<u8>().ok()) {
@@ -488,12 +452,10 @@ impl TileRegulator {
         r
     }
 
-    /// Encode state into 2-byte packet payload: `[rotation, ps]`.
     pub fn write_to_packet(&self) -> [u8; 2] {
         [self.rotation as u8, self.flags.to_bits()]
     }
 
-    /// Decode state from 2-byte packet payload: `[rotation, ps]`.
     pub fn read_from_packet(&mut self, data: &[u8]) -> Result<(), PacketError> {
         if data.len() < 2 {
             return Err(PacketError::BadVlc);
@@ -511,7 +473,6 @@ impl TileRegulator {
         Ok(())
     }
 
-    /// Build Packet 211 Tile Description descriptor.
     pub fn write_tile_packet(&self, x: i32, y: i32, z: i32) -> Packet211TileDesc {
         let payload = self.write_to_packet();
         Packet211TileDesc {
@@ -523,7 +484,6 @@ impl TileRegulator {
         }
     }
 
-    /// Apply incoming Packet 211 Tile Description payload.
     pub fn handle_tile_packet(&mut self, pkt: &Packet211TileDesc) -> Result<(), PacketError> {
         if pkt.sub_id != SUBID_TILE_MACHINE {
             return Err(PacketError::BadVlc);
@@ -619,16 +579,13 @@ mod tests {
         let mut reg = TileRegulator::new(Direction::North);
         let cat = PlainCatalog;
 
-        // Target: maintain 16 coal in adjacent chest
         reg.contents[0] = Some(ItemStack::new("minecraft:coal", 16));
-        // Buffer currently holds 16 coal
+
         reg.contents[9] = Some(ItemStack::new("minecraft:coal", 16));
 
-        // Adjacent chest is empty
         let mut adjacent_inv = vec![None; 9];
         let range = SlotRange::all(9);
 
-        // Sync stocking: should move 16 coal into adjacent chest
         assert!(reg.sync_stocking(&mut adjacent_inv, range, &cat));
         assert_eq!(adjacent_inv[0].as_ref().unwrap().count, 16);
         assert_eq!(reg.contents[9], None);

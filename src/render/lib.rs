@@ -1,16 +1,7 @@
-//! Procedural block and dynamic model rendering helpers, custom block renderer registry,
-//! and texture animation frame conversions.
-//!
-//! Direct port of:
-//! - `com.eloraam.redpower.core.RenderLib`
-//! - `com.eloraam.redpower.core.TextureAnimFX`
-//! - `com.eloraam.redpower.core.RenderCustomBlock`
-
 use crate::core::math::Quat;
 use crate::core::spatial::Vector3;
 use std::sync::RwLock;
 
-/// Procedural vertex buffer entry emitted during tessellation.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RenderVertex {
     pub pos: Vector3,
@@ -38,7 +29,6 @@ impl RenderVertex {
     }
 }
 
-/// Abstract custom block renderer contract matching `com.eloraam.redpower.core.RenderCustomBlock`.
 pub trait RenderCustomBlock: Send + Sync {
     fn render_world_block(&self, x: i32, y: i32, z: i32, metadata: i32) -> bool {
         let _ = (x, y, z, metadata);
@@ -50,7 +40,6 @@ pub trait RenderCustomBlock: Send + Sync {
     }
 }
 
-/// Entry in the custom block renderer registry.
 #[derive(Default)]
 pub struct RenderListEntry {
     pub meta_renders: [Option<std::sync::Arc<dyn RenderCustomBlock>>; 16],
@@ -72,7 +61,6 @@ impl RenderListEntry {
     }
 }
 
-/// Custom block renderer registry (matches `RenderLib.renderers[4096]`).
 pub struct RenderRegistry {
     entries: Vec<Option<RenderListEntry>>,
 }
@@ -202,9 +190,6 @@ pub fn registry_mut() -> std::sync::RwLockWriteGuard<'static, Option<RenderRegis
     write
 }
 
-/// Dynamic lever geometry calculation matching `RenderLib.renderSpecialLever`.
-///
-/// Returns the 24 vertices (6 quads) of the lever in world space with UV mappings.
 pub fn generate_special_lever(pos: Vector3, rot: Quat, tex: i32) -> Vec<RenderVertex> {
     let k1 = (tex & 15) << 4;
     let l1 = tex & 240;
@@ -235,7 +220,6 @@ pub fn generate_special_lever(pos: Vector3, rot: Quat, tex: i32) -> Vec<RenderVe
     let v1_base = (l1 + 6) as f64 / 256.0;
     let v2_base = (l1 as f64 + 8.0 - 0.01) / 256.0;
 
-    // Quad 1: bottom/top faces
     vertices.push(RenderVertex::new(pl[0], u1_base, v2_base));
     vertices.push(RenderVertex::new(pl[1], u2_base, v2_base));
     vertices.push(RenderVertex::new(pl[2], u2_base, v1_base));
@@ -251,7 +235,6 @@ pub fn generate_special_lever(pos: Vector3, rot: Quat, tex: i32) -> Vec<RenderVe
     let v1_side = (l1 + 6) as f64 / 256.0;
     let v2_side = (l1 as f64 + 12.0 - 0.01) / 256.0;
 
-    // Quad 2-5: side faces
     vertices.push(RenderVertex::new(pl[1], u1_side, v2_side));
     vertices.push(RenderVertex::new(pl[0], u2_side, v2_side));
     vertices.push(RenderVertex::new(pl[4], u2_side, v1_side));
@@ -275,9 +258,6 @@ pub fn generate_special_lever(pos: Vector3, rot: Quat, tex: i32) -> Vec<RenderVe
     vertices
 }
 
-/// Dynamic timer / compass pointer geometry matching `RenderLib.renderPointer`.
-///
-/// Returns the vertices and shading attributes for the indicator needle.
 pub fn generate_pointer(pos: Vector3, rot: Quat) -> Vec<RenderVertex> {
     let u = 0.390625f64;
     let v = 0.015625f64;
@@ -310,7 +290,6 @@ pub fn generate_pointer(pos: Vector3, rot: Quat) -> Vec<RenderVertex> {
         vertices.push(vert);
     };
 
-    // Shaded at 0.9F
     add_v(pl[0], u, v, 0.9);
     add_v(pl[1], u + uvd, v, 0.9);
     add_v(pl[2], u + uvd, v + uvd, 0.9);
@@ -321,7 +300,6 @@ pub fn generate_pointer(pos: Vector3, rot: Quat) -> Vec<RenderVertex> {
     add_v(pl[6], u + uvd, v + uvd, 0.9);
     add_v(pl[5], u + uvd, v, 0.9);
 
-    // Shaded at 0.6F
     add_v(pl[0], u + uvd2, v, 0.6);
     add_v(pl[4], u, v, 0.6);
     add_v(pl[5], u, v + uvd, 0.6);
@@ -345,9 +323,6 @@ pub fn generate_pointer(pos: Vector3, rot: Quat) -> Vec<RenderVertex> {
     vertices
 }
 
-/// Frame animation helper converting ARGB/RGB int arrays to raw byte channels.
-///
-/// Direct port of `com.eloraam.redpower.core.TextureAnimFX`.
 pub struct TextureAnimFX {
     pub tick_rate: u32,
     pub tick: u32,
@@ -369,15 +344,6 @@ impl TextureAnimFX {
         }
     }
 
-    /// Convert packed ARGB32 integer pixels into 4-byte RGBA/raw bytes matching Java `convertRGB`.
-    ///
-    /// Java code:
-    /// ```java
-    /// tr[i * 4] = (byte)(rgb[i] >> 16);
-    /// tr[i * 4 + 1] = (byte)(rgb[i] >> 8);
-    /// tr[i * 4 + 2] = (byte)rgb[i];
-    /// tr[i * 4 + 3] = (byte)(rgb[i] >> 24);
-    /// ```
     pub fn convert_rgb(rgb: &[u32]) -> Vec<u8> {
         let mut tr = vec![0u8; rgb.len() * 4];
         for (i, &val) in rgb.iter().enumerate() {
@@ -389,7 +355,6 @@ impl TextureAnimFX {
         tr
     }
 
-    /// Advance one tick; returns current frame byte slice.
     pub fn tick(&mut self) -> Option<&[u8]> {
         if self.texture_frames.is_empty() {
             return None;

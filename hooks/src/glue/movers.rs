@@ -1,6 +1,3 @@
-// The machines that hand items on: ejector, relay, filter, transposer and item detector. Items go from their
-// own slots, or the container in front, into the container (or open space) on the other side.
-
 use super::bridge;
 use super::tubes;
 use super::world::{Exit, emit, facing, offset, opposite, powered};
@@ -17,7 +14,6 @@ use crate::Entity;
 use crate::Game;
 use mod_api::{Direction as Face, HostBlockStates};
 
-/// The state every one of these keeps between ticks.
 pub(super) struct Saved {
     pub(super) flags: u8,
     pub(super) sched: Option<u32>,
@@ -52,7 +48,6 @@ impl Saved {
     }
 }
 
-/// Counts a scheduled tick down; true on the tick it fires.
 pub(super) fn due(sched: &mut Option<u32>) -> bool {
     match sched {
         Some(t) if *t <= 1 => true,
@@ -88,13 +83,12 @@ fn face_toward(d: Direction) -> Face {
     }
 }
 
-/// The container in front, as the slot list the domain picks from.
 pub(super) struct Source {
     pub(super) pos: [i32; 3],
     pub(super) face: Face,
     slots: Vec<usize>,
     pub(super) before: Vec<Option<ItemStack>>,
-    /// Whether a container is there at all.
+
     pub(super) found: bool,
 }
 
@@ -117,7 +111,6 @@ impl Source {
         }
     }
 
-    /// Takes from the container what is missing from `after`.
     pub(super) fn apply(&self, game: &mut Game, after: &[Option<ItemStack>]) {
         for (i, (old, new)) in self.before.iter().zip(after).enumerate() {
             let old = old.as_ref().map_or(0, |s| s.count);
@@ -182,7 +175,6 @@ pub fn relay(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     bridge::store(game, &before, &e, entity);
 }
 
-/// The filter at an entity, facing its output `back`.
 pub(super) fn load_filter(e: &rp2::ModBlockEntity, back: Direction) -> TileFilter {
     let saved = Saved::load(e);
     let mut t = TileFilter::new(back);
@@ -218,7 +210,7 @@ pub fn filter(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
         let mut out = |item: &BufferedItem| exit.hand(game, item);
         t.handle_extract(&mut inv, range, &PlainCatalog, &mut out);
         source.apply(game, &inv);
-        // Schedules the tick that ends the pulse.
+
         t.scheduled_tick = t.scheduled_tick.or(Some(5));
     }
     if due(&mut t.scheduled_tick) {
@@ -248,8 +240,6 @@ pub(super) fn save_transposer(t: TileTranspose, e: &mut rp2::ModBlockEntity) {
     saved.store(e);
 }
 
-/// Takes the dropped items in `bounds` into the buffer, then removes their entities. `passive` is
-/// the contact path, which the domain only allows unpowered with an empty buffer.
 fn suck_items(
     game: &mut Game,
     t: &mut TileTranspose,
@@ -306,7 +296,7 @@ pub fn transposer(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     if t.on_neighbor_change(on) {
         let source = Source::read(game, pos, front);
         let ahead = offset(pos, front);
-        // shortcut: is_solid_render asks any side of the block, the original asks the face toward us.
+
         let state = game.level.block_state(&*game.host, ahead);
         let solid = state.and_then(|s| game.host.block_states().is_solid_render(s)) == Some(true);
         let block = game.native_block(ahead);
@@ -357,8 +347,6 @@ pub(super) fn save_detector(t: TileItemDetector, e: &mut rp2::ModBlockEntity) {
     saved.store(e);
 }
 
-/// The item detector: what comes in at its front goes on out of its back, and it pulses
-/// redstone for each item or stack, or signals while something is stuck.
 pub fn detector(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     let before = bridge::entity(game, entity);
     let mut e = before.clone();

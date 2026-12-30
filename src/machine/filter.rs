@@ -1,9 +1,3 @@
-//! Filter (`rustpower_2:filter`): port of `TileFilter` (over `TileTranspose`) and `ContainerFilter`.
-//!
-//! Pure logic. Nine ghost template slots gate what may enter from the input end and pick which
-//! stack a redstone pulse extracts from the inventory behind. Every item leaving the filter is
-//! tagged with the configured dye tag (0 = none, 1..=16 = a colour).
-
 use super::base::MachineFlags;
 use super::breaker::{BufferedItem, TubeBuffer, TUBE_STATE_BOUNCE};
 use crate::core::machine_lib::{collect_one_stack, FilterMap, ItemCatalog, SlotRange};
@@ -11,35 +5,33 @@ use crate::{DyeColor, ItemStack};
 use rekkit_core::side::Direction;
 use serde::{Deserialize, Serialize};
 
-/// Number of ghost filter slots.
 pub const FILTER_SLOTS: usize = 9;
-/// Per-slot stack limit (`c()`).
+
 pub const FILTER_STACK_LIMIT: u32 = 64;
-/// Highest dye tag value (0 = untagged).
+
 pub const FILTER_MAX_COLOR: u8 = 16;
-/// Extended id of `TileFilter` (inherited from `TileTranspose`).
+
 pub const FILTER_EXTENDED_ID: u8 = 2;
-/// GUI event id carrying the colour byte (`ContainerFilter.handleGuiEvent`).
+
 pub const GUI_EVENT_COLOR: u8 = 1;
-/// Colour button hit area (`GuiFilter.a`): inclusive x range, y range, GUI-relative.
+
 pub const COLOR_BUTTON_X: (i32, i32) = (118, 129);
 pub const COLOR_BUTTON_Y: (i32, i32) = (55, 66);
-/// Filter grid origin and inventory origins (`ContainerFilter`).
+
 pub const FILTER_GRID: (i32, i32) = (62, 17);
 pub const INVENTORY_ORIGIN: (i32, i32) = (8, 84);
 pub const HOTBAR_Y: i32 = 142;
-/// Tube state of an item entering from the input end.
+
 pub const TUBE_STATE_ENTER: i32 = 1;
-/// Ticks before the active flag drops / the buffer is retried.
+
 pub const FILTER_ACTIVE_DELAY: u32 = 5;
 pub const FILTER_RETRY_DELAY: u32 = 10;
-/// Paint colours drawn in the colour swatch (`GuiFilter.paintColors`), indexed by `color - 1`.
+
 pub const PAINT_COLORS: [u32; 16] = [
     0xFFFFFF, 0xFF8000, 0xFF00FF, 0x6C8CFF, 0xFFFF00, 0x00FF00, 0xFF6000, 0x535353, 0x939393,
     0x00FFFF, 0x7F00FF, 0x0000FF, 0x4F2F00, 0x008000, 0xFF0000, 0x1F1F1F,
 ];
 
-/// Slot position of GUI slot `index` (0..9 filter, 9..36 inventory, 36..45 hotbar).
 pub const fn slot_position(index: usize) -> (i32, i32) {
     if index < 9 {
         (
@@ -57,13 +49,12 @@ pub const fn slot_position(index: usize) -> (i32, i32) {
     }
 }
 
-/// `TileFilter`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TileFilter {
     pub rotation: Direction,
     pub flags: MachineFlags,
     pub buffer: TubeBuffer,
-    /// Dye tag: 0 none, 1..=16 colour `n - 1`.
+
     pub color: u8,
     pub contents: [Option<ItemStack>; FILTER_SLOTS],
     pub scheduled_tick: Option<u32>,
@@ -81,12 +72,10 @@ impl TileFilter {
         }
     }
 
-    /// `Rotation ^ 1`: where items come in and the inventory is pulled from.
     pub fn input_side(&self) -> Direction {
         self.rotation.opposite()
     }
 
-    /// `getTubeConnectableSides`: both ends of the axis.
     pub fn can_connect_tube(&self, side: Direction) -> bool {
         side == self.rotation || side == self.input_side()
     }
@@ -95,12 +84,10 @@ impl TileFilter {
         self.scheduled_tick = Some(ticks);
     }
 
-    /// The tube colour applied to outgoing items.
     pub fn tag(&self) -> Option<DyeColor> {
         (self.color > 0).then(|| DyeColor::from_u8(self.color - 1))
     }
 
-    /// `GuiFilter.changeColor` / `handleGuiEvent`: wraps over 0..=16.
     pub fn step_color(&mut self, increment: bool) {
         self.color = if increment {
             if self.color >= FILTER_MAX_COLOR {
@@ -115,14 +102,12 @@ impl TileFilter {
         };
     }
 
-    /// `ContainerFilter.handleGuiEvent`: event 1 sets the colour from the client byte.
     pub fn handle_gui_event(&mut self, event: u8, byte: u8) {
         if event == GUI_EVENT_COLOR {
             self.color = byte.min(FILTER_MAX_COLOR);
         }
     }
 
-    /// Whether a click at GUI-relative (x, y) hits the colour button.
     pub fn is_color_button(x: i32, y: i32) -> bool {
         (COLOR_BUTTON_X.0..=COLOR_BUTTON_X.1).contains(&x)
             && (COLOR_BUTTON_Y.0..=COLOR_BUTTON_Y.1).contains(&y)
@@ -132,13 +117,11 @@ impl TileFilter {
         FilterMap::new(&self.contents, cat)
     }
 
-    /// `suckFilter` / the check in `tubeItemEnter`: an empty template accepts everything.
     pub fn accepts(&self, item: &ItemStack, cat: &dyn ItemCatalog) -> bool {
         let fm = self.filter_map(cat);
         fm.size() == 0 || fm.contains_key(item)
     }
 
-    /// `tubeItemCanEnter`.
     pub fn tube_item_can_enter(
         &self,
         side: Direction,
@@ -155,7 +138,6 @@ impl TileFilter {
         false
     }
 
-    /// `tubeItemEnter`. The item is re-tagged with the filter's colour.
     pub fn tube_item_enter(
         &mut self,
         side: Direction,
@@ -184,7 +166,6 @@ impl TileFilter {
         true
     }
 
-    /// `drainBuffer` (without the minecart branch, which the engine layer handles).
     pub fn drain_buffer(&mut self, handle_item: &mut dyn FnMut(&BufferedItem) -> bool) {
         while let Some(last) = self.buffer.last() {
             if !handle_item(last) {
@@ -198,8 +179,6 @@ impl TileFilter {
         }
     }
 
-    /// `handleExtract(inv, start, len)`: on a pulse, pull one stack (or the template's wanted
-    /// count) from `inv` into the tube. Returns whether something was extracted.
     pub fn handle_extract(
         &mut self,
         inv: &mut [Option<ItemStack>],
@@ -225,9 +204,6 @@ impl TileFilter {
         true
     }
 
-    /// `onBlockNeighborChange` redstone edge. `powered_now` is the signal; returns true when
-    /// an extraction should be attempted (rising edge while not active) and marks the machine
-    /// active. When the rising edge extracts nothing the engine clears nothing: the tick does.
     pub fn on_power_change(&mut self, powered_now: bool) -> bool {
         if powered_now {
             if !self.flags.powered {
@@ -247,7 +223,6 @@ impl TileFilter {
         }
     }
 
-    /// `onTileTick`; returns true when the active flag changed.
     pub fn on_tile_tick(&mut self, handle_item: &mut dyn FnMut(&BufferedItem) -> bool) -> bool {
         self.scheduled_tick = None;
         if !self.buffer.is_empty() {
@@ -266,7 +241,6 @@ impl TileFilter {
         }
     }
 
-    /// `getSizeInventorySide`: the template is reachable from the four side faces.
     pub fn inventory_size_for_side(&self, side: Direction) -> usize {
         if side == self.rotation || side == self.input_side() {
             0
@@ -275,7 +249,6 @@ impl TileFilter {
         }
     }
 
-    /// `a(int, ItemStack)`: set a ghost slot, clamping the stack to the limit.
     pub fn set(&mut self, slot: usize, stack: Option<ItemStack>) {
         if let Some(cell) = self.contents.get_mut(slot) {
             *cell = stack.map(|mut s| {
@@ -285,7 +258,6 @@ impl TileFilter {
         }
     }
 
-    /// `onBlockRemoval`: template and buffered items drop.
     pub fn drain_for_drop(&mut self) -> Vec<ItemStack> {
         let mut out: Vec<ItemStack> = self
             .contents
@@ -361,7 +333,7 @@ mod tests {
             true
         };
         assert!(f.handle_extract(&mut inv, SlotRange::all(3), &c, &mut out));
-        // Nothing matches once the template wants an item the inventory lacks.
+
         f.set(0, Some(stack("q", 1)));
         assert!(!f.handle_extract(&mut inv, SlotRange::all(3), &c, &mut out));
         assert_eq!(sent.len(), 1);

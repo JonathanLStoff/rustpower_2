@@ -1,14 +1,3 @@
-//! Retriever (`rustpower_2:retriever`): port of `TileRetriever` and `ContainerRetriever`.
-//!
-//! Features:
-//! - 9-slot request filter template (`contents[9]`).
-//! - Searches connected pneumatic tube network on redstone pulse to pull matching items.
-//! - Blutricity consumption: requires minimum 60V threshold, draws 25 W-t per item.
-//! - Sided tube routing: input on front face (`rotation.opposite()`), output on rear face (`rotation`).
-//! - Selection modes: mode 0 (step / sequential slot selection), mode 1 (all matching slots).
-//! - Color tagging: applies configured color tag (0..=16) to all pulled / ejected items.
-//! - Chunk reload persistence for 9 filter slots, color, mode, buffer, and charge state.
-
 use crate::core::foundation::{Packet211TileDesc, PacketError};
 use crate::core::machine_lib::{collect_one_stack, FilterMap, ItemCatalog, SlotRange, Slots};
 use crate::machine::base::{
@@ -23,30 +12,28 @@ use rekkit_core::side::Direction;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// Block ID in `rustpower_2`.
 pub const RETRIEVER_BLOCK_ID: &str = "rustpower_2:retriever";
-/// Tile entity name in `GameRegistry`.
+
 pub const RETRIEVER_TE_NAME: &str = "RPRetrieve";
-/// Metadata index in `BlockMachine`.
+
 pub const RETRIEVER_METADATA: u8 = 8;
-/// Extended ID index.
+
 pub const RETRIEVER_EXTENDED_ID: u8 = 8;
-/// Number of filter template slots.
+
 pub const RETRIEVER_SLOTS: usize = 9;
-/// Minimum operating voltage in Volts.
+
 pub const RETRIEVER_MIN_VOLTAGE: f64 = 60.0;
-/// Power drawn per extracted item unit.
+
 pub const RETRIEVER_POWER_PER_ITEM: u32 = 25;
-/// Active delay in ticks.
+
 pub const RETRIEVER_ACTIVE_DELAY: u32 = 5;
-/// GUI window dimensions.
+
 pub const GUI_SIZE: [u32; 2] = [176, 166];
-/// GUI title string.
+
 pub const GUI_TITLE: &str = "Retriever";
-/// The tube state of what a retriever asked for.
+
 pub const TUBE_STATE_RETRIEVE: i32 = 3;
 
-/// Convert color index (0..=16) to optional `DyeColor`.
 pub fn color_to_tag(c: u8) -> Option<DyeColor> {
     if c > 0 && c <= 16 {
         Some(DyeColor::from_u8(c - 1))
@@ -55,12 +42,10 @@ pub fn color_to_tag(c: u8) -> Option<DyeColor> {
     }
 }
 
-/// Slot coordinates `[x, y]` for the 9 filter slots matching `retriever.json`.
 pub fn slot_positions() -> Vec<[f32; 2]> {
     retriever_layout().slots
 }
 
-/// `TileRetriever` state machine.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TileRetriever {
     pub rotation: Direction,
@@ -82,7 +67,7 @@ impl Default for TileRetriever {
 }
 
 impl TileRetriever {
-    /// Create a new Retriever facing `rotation`.
+
     pub fn new(rotation: Direction) -> Self {
         Self {
             rotation,
@@ -98,22 +83,18 @@ impl TileRetriever {
         }
     }
 
-    /// Front / input face where pulled items arrive.
     pub fn input_side(&self) -> Direction {
         self.rotation.opposite()
     }
 
-    /// Rear face where pulled items are ejected into attached tubes.
     pub fn output_side(&self) -> Direction {
         self.rotation
     }
 
-    /// Tubes connect on both front and rear faces.
     pub fn can_connect_tube(&self, side: Direction) -> bool {
         side == self.rotation || side == self.input_side()
     }
 
-    /// Draw power if voltage is above threshold.
     pub fn draw_power(&mut self, amount: u32) -> bool {
         if self.voltage < RETRIEVER_MIN_VOLTAGE {
             return false;
@@ -122,7 +103,6 @@ impl TileRetriever {
         true
     }
 
-    /// Advance select index to next populated filter slot.
     pub fn step_select(&mut self) {
         for _ in 0..RETRIEVER_SLOTS {
             self.select = (self.select + 1) % (RETRIEVER_SLOTS as u8);
@@ -133,13 +113,11 @@ impl TileRetriever {
         self.select = 0;
     }
 
-    /// Find matching slot for incoming item, or -1 if no match.
     pub fn get_match(&self, ist: &ItemStack, cat: &dyn ItemCatalog) -> i32 {
         let fmap = FilterMap::new(&self.contents, cat);
         fmap.first_match(ist)
     }
 
-    /// Handle incoming tube item entering from adjacent tube (`tubeItemEnter`).
     pub fn tube_item_enter(
         &mut self,
         side: Direction,
@@ -148,13 +126,12 @@ impl TileRetriever {
         tag: Option<DyeColor>,
         cat: &dyn ItemCatalog,
     ) -> bool {
-        // Rear bounce re-entry
+
         if side == self.rotation && state == TUBE_STATE_BOUNCE {
             self.buffer.add_bounce(BufferedItem { item, color: tag });
             return true;
         }
 
-        // What it asked for comes in at its front, one at a time; it was paid for when it left.
         if side != self.input_side() || state != TUBE_STATE_RETRIEVE || !self.buffer.is_empty() {
             return false;
         }
@@ -170,8 +147,6 @@ impl TileRetriever {
         true
     }
 
-    /// `InRouteFinder`: takes what matches out of an inventory on the network, for the tube beside
-    /// that inventory to bring here. The buffer stays as it is.
     pub fn retrieve(
         &mut self,
         inv: &mut Slots,
@@ -184,7 +159,6 @@ impl TileRetriever {
         got.last().map(|b| b.item.clone())
     }
 
-    /// Extract matching items from adjacent inventory slice or network.
     pub fn handle_extract(
         &mut self,
         inv: &mut Slots,
@@ -208,7 +182,7 @@ impl TileRetriever {
         }
 
         if self.mode == 0 {
-            // Mode 0: Sequential single slot pull
+
             let idx = self.select as usize;
             let target = self.contents[idx].as_ref();
             let coll = collect_one_stack(inv, range, target, cat);
@@ -221,7 +195,7 @@ impl TileRetriever {
             self.step_select();
             true
         } else {
-            // Mode 1: Pull any matching stack in filter map
+
             let sm = fmap.match_any_stack(inv, range);
             if sm < 0 {
                 return false;
@@ -239,7 +213,6 @@ impl TileRetriever {
         }
     }
 
-    /// Redstone pulse event (`onBlockNeighborChange`).
     pub fn on_pulse(&mut self, powered: bool) {
         if powered && !self.flags.powered {
             self.flags.powered = true;
@@ -250,7 +223,6 @@ impl TileRetriever {
         }
     }
 
-    /// Process GUI networking packet event (`ContainerRetriever.handleGuiEvent`).
     pub fn handle_gui_event(&mut self, event_id: i32) {
         match event_id {
             BTN_MODE_NEXT => self.mode = (self.mode + 1).rem_euclid(2),
@@ -261,7 +233,6 @@ impl TileRetriever {
         }
     }
 
-    /// Serialize machine state to key-value string map for chunk reload persistence (Level 5 contract).
     pub fn to_nbt(&self) -> HashMap<String, String> {
         let mut map = HashMap::new();
         map.insert("rotation".into(), (self.rotation as u8).to_string());
@@ -281,7 +252,6 @@ impl TileRetriever {
         map
     }
 
-    /// Reconstitute machine state from key-value string map.
     pub fn from_nbt(map: &HashMap<String, String>) -> Self {
         let mut r = Self::new(Direction::North);
         if let Some(rot) = map.get("rotation").and_then(|v| v.parse::<u8>().ok()) {
@@ -318,12 +288,10 @@ impl TileRetriever {
         r
     }
 
-    /// Encode state into 2-byte packet payload: `[rotation, ps]`.
     pub fn write_to_packet(&self) -> [u8; 2] {
         [self.rotation as u8, self.flags.to_bits()]
     }
 
-    /// Decode state from 2-byte packet payload: `[rotation, ps]`.
     pub fn read_from_packet(&mut self, data: &[u8]) -> Result<(), PacketError> {
         if data.len() < 2 {
             return Err(PacketError::BadVlc);
@@ -341,7 +309,6 @@ impl TileRetriever {
         Ok(())
     }
 
-    /// Build Packet 211 Tile Description descriptor.
     pub fn write_tile_packet(&self, x: i32, y: i32, z: i32) -> Packet211TileDesc {
         let payload = self.write_to_packet();
         Packet211TileDesc {
@@ -353,7 +320,6 @@ impl TileRetriever {
         }
     }
 
-    /// Apply incoming Packet 211 Tile Description payload.
     pub fn handle_tile_packet(&mut self, pkt: &Packet211TileDesc) -> Result<(), PacketError> {
         if pkt.sub_id != SUBID_TILE_MACHINE {
             return Err(PacketError::BadVlc);
@@ -447,7 +413,7 @@ mod tests {
     #[test]
     fn test_retriever_pull_and_power() {
         let mut ret = TileRetriever::new(Direction::North);
-        ret.color = 4; // Yellow
+        ret.color = 4;
         ret.contents[0] = Some(ItemStack::new("minecraft:iron_ingot", 2));
         let cat = PlainCatalog;
 
@@ -455,7 +421,7 @@ mod tests {
         let range = SlotRange::all(1);
 
         assert!(ret.handle_extract(&mut inv, range, &cat));
-        assert_eq!(inv[0].as_ref().unwrap().count, 8); // 2 extracted
+        assert_eq!(inv[0].as_ref().unwrap().count, 8);
         assert_eq!(ret.power_drawn, (25 * 2) as f64);
         assert_eq!(ret.buffer.size(), 1);
     }
@@ -483,7 +449,7 @@ mod tests {
     #[test]
     fn test_retriever_voltage_gating() {
         let mut ret = TileRetriever::new(Direction::North);
-        ret.voltage = 59.0; // Below 60V
+        ret.voltage = 59.0;
         let cat = PlainCatalog;
 
         let mut inv = vec![Some(ItemStack::new("minecraft:iron_ingot", 10))];

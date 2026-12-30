@@ -1,17 +1,3 @@
-//! Relay (`rustpower_2:relay`): port of `TileRelay` and `TileEjectBase`.
-//!
-//! Mirrors:
-//! - Tile entity registration name `"RPRelay"`, `BlockMachine` metadata 15.
-//! - Extended ID 15.
-//! - 9-slot buffer inventory (`contents[9]`, 3x3 GUI slots).
-//! - Automatic ejection of one full stack every 10 ticks into connected pneumatic tube.
-//! - Tube connection only on the rear face (`Rotation`).
-//! - Sided inventory: rear face accepts 0 items, all other 5 faces accept items.
-//! - Bounced item re-entry into internal buffer (`TubeBuffer`).
-//! - Packet synchronization (Packet 211 `subId = 7`, 2-byte payload `[rotation, ps]`).
-//! - Frame structural movement packet (`IFrameSupport`).
-//! - Chunk reload persistence of all 9 slots and buffer (Level 5 contract).
-
 use super::base::{FrameSupport, MachineFlags, Rotatable, TubeConnectable, SUBID_TILE_MACHINE};
 use super::breaker::{BufferedItem, TubeBuffer, BLOCKED_RETRY_DELAY, TUBE_STATE_BOUNCE};
 use crate::core::foundation::{Packet211TileDesc, PacketError};
@@ -20,34 +6,32 @@ use rekkit_core::side::Direction;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// Tile entity registration name in `GameRegistry`.
 pub const RELAY_TE_NAME: &str = "RPRelay";
-/// Extended ID (`getExtendedID`).
+
 pub const RELAY_EXTENDED_ID: u8 = 15;
-/// Block ID.
+
 pub const RELAY_BLOCK_ID: &str = "rustpower_2:relay";
-/// BlockMachine metadata index.
+
 pub const RELAY_METADATA: u8 = 15;
-/// Number of inventory slots (`k_()`).
+
 pub const RELAY_SLOTS: usize = 9;
-/// Per-slot stack limit (`c()`).
+
 pub const RELAY_STACK_LIMIT: u32 = 64;
-/// Ticks between extraction and settle tick.
+
 pub const RELAY_ACTIVE_DELAY: u32 = 5;
-/// Automatic pulse / tick interval in game ticks.
+
 pub const RELAY_INTERVAL_TICKS: u32 = 10;
-/// Ticks before retrying when the buffer is plugged.
+
 pub const RELAY_BLOCKED_RETRY_DELAY: u32 = BLOCKED_RETRY_DELAY;
-/// GUI window dimensions `[width, height]`.
+
 pub const GUI_SIZE: [u32; 2] = [176, 166];
-/// GUI title string.
+
 pub const GUI_TITLE: &str = "Relay";
-/// 3x3 inventory grid origin in GUI coordinates.
+
 pub const RELAY_GRID_ORIGIN: [f32; 2] = [62.0, 17.0];
-/// Player inventory origin in GUI coordinates.
+
 pub const RELAY_INVENTORY_ORIGIN: [f32; 2] = [8.0, 84.0];
 
-/// Slot positions for `TileRelay` GUI (3x3 grid at `[62, 17]` with 18px pitch).
 pub fn slot_positions() -> Vec<[f32; 2]> {
     let mut v = Vec::with_capacity(RELAY_SLOTS);
     for row in 0..3 {
@@ -61,7 +45,6 @@ pub fn slot_positions() -> Vec<[f32; 2]> {
     v
 }
 
-/// Relay Tile Entity (`TileRelay`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TileRelay {
     pub rotation: Direction,
@@ -88,27 +71,22 @@ impl TileRelay {
         }
     }
 
-    /// Rear face where tube connects and items are ejected (`Rotation`).
     pub fn rear(&self) -> Direction {
         self.rotation
     }
 
-    /// Front face (`Rotation ^ 1`).
     pub fn front(&self) -> Direction {
         self.rotation.opposite()
     }
 
-    /// Tubes connect only on the rear face (`getTubeConnectableSides`: `1 << Rotation`).
     pub fn can_connect_tube(&self, side: Direction) -> bool {
         side == self.rear()
     }
 
-    /// `tubeItemCanEnter`: only bounced items through the rear face (`state == 2`).
     pub fn tube_item_can_enter(&self, side: Direction, state: i32) -> bool {
         side == self.rear() && state == TUBE_STATE_BOUNCE
     }
 
-    /// `tubeWeight`.
     pub fn tube_weight(&self, side: Direction, state: i32) -> usize {
         if self.tube_item_can_enter(side, state) {
             self.buffer.size()
@@ -117,7 +95,6 @@ impl TileRelay {
         }
     }
 
-    /// `tubeItemEnter`: a bounced item re-enters through the rear face.
     pub fn tube_item_enter(&mut self, side: Direction, state: i32, item: BufferedItem) -> bool {
         if self.tube_item_can_enter(side, state) {
             self.buffer.add_bounce(item);
@@ -129,7 +106,6 @@ impl TileRelay {
         }
     }
 
-    /// `getSizeInventorySide`: 0 on rear face, 9 on all other 5 faces.
     pub fn inventory_size_for_side(&self, side: Direction) -> usize {
         if side == self.rear() {
             0
@@ -138,17 +114,14 @@ impl TileRelay {
         }
     }
 
-    /// `getStartInventorySide`: always 0.
     pub fn start_inventory_side(&self, _side: Direction) -> usize {
         0
     }
 
-    /// Get slot content.
     pub fn get(&self, slot: usize) -> Option<&ItemStack> {
         self.contents.get(slot)?.as_ref()
     }
 
-    /// Set slot content, clamping to stack limit.
     pub fn set(&mut self, slot: usize, stack: Option<ItemStack>) {
         if let Some(cell) = self.contents.get_mut(slot) {
             *cell = stack.map(|mut s| {
@@ -158,7 +131,6 @@ impl TileRelay {
         }
     }
 
-    /// Take up to `n` items from a slot (`a(int, int)`).
     pub fn take(&mut self, slot: usize, n: u32) -> Option<ItemStack> {
         let stack = self.contents.get_mut(slot)?.as_mut()?;
         if stack.count <= n {
@@ -170,12 +142,11 @@ impl TileRelay {
         Some(out)
     }
 
-    /// Insert an item stack into the relay inventory. Returns items that did not fit.
     pub fn insert_item(&mut self, mut item: ItemStack) -> Option<ItemStack> {
         if item.count == 0 {
             return None;
         }
-        // First try to merge into matching existing slots
+
         for slot in &mut self.contents {
             if let Some(existing) = slot.as_mut() {
                 if existing.item_id == item.item_id && existing.damage == item.damage {
@@ -189,7 +160,7 @@ impl TileRelay {
                 }
             }
         }
-        // Then place into empty slots
+
         for slot in &mut self.contents {
             if slot.is_none() {
                 let to_add = RELAY_STACK_LIMIT.min(item.count);
@@ -205,7 +176,6 @@ impl TileRelay {
         Some(item)
     }
 
-    /// Drop all slot contents and buffer items on block removal (`onBlockRemoval`).
     pub fn take_all_for_drop(&mut self) -> Vec<ItemStack> {
         let mut out: Vec<ItemStack> = self
             .contents
@@ -217,8 +187,6 @@ impl TileRelay {
         out
     }
 
-    /// Drain items from buffer into the connected rear tube.
-    /// If an item is refused, the buffer is marked plugged.
     pub fn drain_buffer(&mut self, handle_item: &mut dyn FnMut(&BufferedItem) -> bool) {
         while let Some(last) = self.buffer.last() {
             if !handle_item(last) {
@@ -232,7 +200,6 @@ impl TileRelay {
         }
     }
 
-    /// `handleExtract`: takes the entire stack from the first non-empty slot into the buffer, then drains.
     pub fn handle_extract(&mut self, handle_item: &mut dyn FnMut(&BufferedItem) -> bool) -> bool {
         for n in 0..RELAY_SLOTS {
             if self.contents[n].as_ref().is_some_and(|s| s.count > 0) {
@@ -246,20 +213,16 @@ impl TileRelay {
         false
     }
 
-    /// Entity update tick (`g()` / `updateEntity`). Ensures a tick is scheduled every 10 ticks.
     pub fn update_entity(&mut self) {
         if self.scheduled_tick.is_none() {
             self.scheduled_tick = Some(RELAY_INTERVAL_TICKS);
         }
     }
 
-    /// Tile tick handler (`onTileTick`).
-    /// Returns `true` when the active flag changed (client block update needed).
     pub fn on_tile_tick(&mut self, handle_item: &mut dyn FnMut(&BufferedItem) -> bool) -> bool {
         self.scheduled_tick = None;
         let mut update_needed = false;
 
-        // Super: TileEjectBase.onTileTick()
         if !self.buffer.is_empty() {
             self.drain_buffer(handle_item);
             if !self.buffer.is_empty() {
@@ -272,7 +235,6 @@ impl TileRelay {
             update_needed = true;
         }
 
-        // TileRelay.onTileTick()
         if !self.flags.active && self.handle_extract(handle_item) {
             self.flags.active = true;
             self.scheduled_tick = Some(RELAY_ACTIVE_DELAY);
@@ -282,8 +244,6 @@ impl TileRelay {
         update_needed
     }
 
-    /// Full 1-tick simulation step.
-    /// Decrements scheduled tick, fires `on_tile_tick` when it elapses, and maintains the 10-tick schedule.
     pub fn tick(&mut self, handle_item: &mut dyn FnMut(&BufferedItem) -> bool) -> bool {
         let mut triggered = false;
         if let Some(ticks) = self.scheduled_tick.as_mut() {
@@ -298,14 +258,9 @@ impl TileRelay {
         triggered
     }
 
-    /// Redstone neighbor change.
     pub fn on_neighbor_change(&mut self, powered: bool) {
         self.flags.powered = powered;
     }
-
-    // ------------------------------------------------------------------------
-    // Packet Synchronization (Packet 211, subId = 7)
-    // ------------------------------------------------------------------------
 
     pub fn write_to_packet(&self) -> [u8; 2] {
         [self.rotation as u8, self.flags.to_bits()]
@@ -345,10 +300,6 @@ impl TileRelay {
         }
         self.read_from_packet(&pkt.body)
     }
-
-    // ------------------------------------------------------------------------
-    // NBT Persistence (Level 5 contract: keeps inventory across chunk reload)
-    // ------------------------------------------------------------------------
 
     pub fn write_nbt(&mut self, nbt: &mut HashMap<String, String>) {
         nbt.insert("rot".into(), (self.rotation as u8).to_string());
@@ -508,7 +459,6 @@ mod tests {
         assert!(!r.can_connect_tube(Direction::Up));
         assert!(!r.can_connect_tube(Direction::Down));
 
-        // Sided inventory: rear is 0, sides are 9
         assert_eq!(r.inventory_size_for_side(Direction::North), 0);
         assert_eq!(r.inventory_size_for_side(Direction::South), 9);
         assert_eq!(r.inventory_size_for_side(Direction::East), 9);
@@ -522,11 +472,9 @@ mod tests {
 
         let mut ejected = Vec::new();
 
-        // Initial update_entity schedules 10 ticks
         r.update_entity();
         assert_eq!(r.scheduled_tick, Some(10));
 
-        // Ticks 1 to 9: nothing ejected
         for _ in 0..9 {
             r.tick(&mut |b| {
                 ejected.push((b.item.item_id.clone(), b.item.count));
@@ -536,7 +484,6 @@ mod tests {
         assert!(ejected.is_empty());
         assert_eq!(r.get(0).unwrap().count, 64);
 
-        // Tick 10: 10th tick fires, full stack from slot 0 is ejected!
         r.tick(&mut |b| {
             ejected.push((b.item.item_id.clone(), b.item.count));
             true
@@ -546,7 +493,6 @@ mod tests {
         assert!(r.get(0).is_none());
         assert!(r.flags.active);
 
-        // Active delay: next extraction happens 5 ticks later
         for _ in 0..4 {
             r.tick(&mut |b| {
                 ejected.push((b.item.item_id.clone(), b.item.count));
@@ -555,7 +501,6 @@ mod tests {
         }
         assert_eq!(ejected.len(), 1);
 
-        // 5th tick: slot 1 is ejected!
         r.tick(&mut |b| {
             ejected.push((b.item.item_id.clone(), b.item.count));
             true

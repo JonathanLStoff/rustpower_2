@@ -1,29 +1,21 @@
-//! Block Breaker (`rustpower_2:block_breaker`): port of `TileBreaker` and `TubeBuffer`.
-//!
-//! Pure logic. The engine layer supplies the block in front (its drops, or `None` when it is
-//! air, bedrock or has negative hardness) and the `handleItem` ejection into the rear tube/chest.
-
 use super::base::MachineFlags;
 use crate::{DyeColor, ItemStack};
 use rekkit_core::side::Direction;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
-/// Ticks before the first drain after a break or a bounced item.
 pub const BREAK_DRAIN_DELAY: u32 = 5;
-/// Ticks before retrying when the buffer could not be emptied.
+
 pub const BLOCKED_RETRY_DELAY: u32 = 10;
-/// Tube state in which an item may be pushed back into the breaker (`state == 2`).
+
 pub const TUBE_STATE_BOUNCE: i32 = 2;
 
-/// One buffered item (`TubeItem`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BufferedItem {
     pub item: ItemStack,
     pub color: Option<DyeColor>,
 }
 
-/// `TubeBuffer`: `add*` push at the front, `getLast`/`pop` work at the back.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TubeBuffer {
     items: VecDeque<BufferedItem>,
@@ -49,13 +41,13 @@ impl TubeBuffer {
     pub fn add_new_color(&mut self, item: ItemStack, color: Option<DyeColor>) {
         self.add(BufferedItem { item, color });
     }
-    /// `addAll`: appended at the back (unlike `add`).
+
     pub fn add_all(&mut self, drops: impl IntoIterator<Item = ItemStack>) {
         for item in drops {
             self.items.push_back(BufferedItem { item, color: None });
         }
     }
-    /// `addBounce`: an item returned by a tube goes to the back and plugs the buffer.
+
     pub fn add_bounce(&mut self, item: BufferedItem) {
         self.items.push_back(item);
         self.plugged = true;
@@ -66,7 +58,7 @@ impl TubeBuffer {
             self.plugged = false;
         }
     }
-    /// `onRemove`: everything still buffered drops into the world.
+
     pub fn take_all_for_drop(&mut self) -> Vec<ItemStack> {
         self.items
             .drain(..)
@@ -76,22 +68,20 @@ impl TubeBuffer {
     }
 }
 
-/// What the engine must do after a neighbour change.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BreakOutcome {
-    /// Remove the block in front (`setBlock(.., 0)`).
+
     pub remove_front_block: bool,
-    /// Block entity changed and needs saving/syncing.
+
     pub dirty: bool,
 }
 
-/// `TileBreaker`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TileBreaker {
     pub rotation: Direction,
     pub flags: MachineFlags,
     pub buffer: TubeBuffer,
-    /// Ticks until `on_tile_tick`, if scheduled.
+
     pub scheduled_tick: Option<u32>,
 }
 
@@ -105,12 +95,10 @@ impl TileBreaker {
         }
     }
 
-    /// The side the breaker harvests (`Rotation ^ 1`).
     pub fn front(&self) -> Direction {
         self.rotation.opposite()
     }
 
-    /// Tubes connect on the rear face (`getTubeConnectableSides`).
     pub fn can_connect_tube(&self, side: Direction) -> bool {
         side == self.rotation
     }
@@ -119,7 +107,6 @@ impl TileBreaker {
         self.scheduled_tick = Some(ticks);
     }
 
-    /// `tubeItemEnter`: only through the rear, in the bounce state.
     pub fn tube_item_enter(&mut self, side: Direction, state: i32, item: BufferedItem) -> bool {
         if side == self.rotation && state == TUBE_STATE_BOUNCE {
             self.buffer.add_bounce(item);
@@ -131,7 +118,6 @@ impl TileBreaker {
         }
     }
 
-    /// `drainBuffer`: eject from the back; a refusal plugs the buffer.
     pub fn drain_buffer(&mut self, handle_item: &mut dyn FnMut(&BufferedItem) -> bool) {
         while let Some(last) = self.buffer.last() {
             if !handle_item(last) {
@@ -145,8 +131,6 @@ impl TileBreaker {
         }
     }
 
-    /// `onBlockNeighborChange`. `powered` is the redstone state now; `front_drops` is the
-    /// harvest of the block in front (`None` for air, bedrock or hardness < 0).
     pub fn on_neighbor_change(
         &mut self,
         powered: bool,
@@ -179,7 +163,6 @@ impl TileBreaker {
         out
     }
 
-    /// `onTileTick`; returns true when the active flag changed (client update needed).
     pub fn on_tile_tick(&mut self, handle_item: &mut dyn FnMut(&BufferedItem) -> bool) -> bool {
         self.scheduled_tick = None;
         if !self.buffer.is_empty() {
@@ -216,9 +199,9 @@ mod tests {
             true
         });
         assert!(out.remove_front_block);
-        assert_eq!(got, vec!["b", "a"]); // drains from the back
+        assert_eq!(got, vec!["b", "a"]);
         assert!(b.buffer.is_empty() && b.flags.active && b.flags.powered);
-        // second call while powered does nothing
+
         let out = b.on_neighbor_change(true, Some(vec![stack("c", 1)]), &mut |_| true);
         assert!(!out.remove_front_block);
     }

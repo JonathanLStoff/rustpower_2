@@ -1,5 +1,3 @@
-//! RustPower 2 core foundation: spatial math, tag models, and multipart tiles.
-
 pub mod conductor;
 pub mod covers;
 pub mod foundation;

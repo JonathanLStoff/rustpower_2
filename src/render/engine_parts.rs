@@ -1,8 +1,3 @@
-//! Written by gen_content.py from the original's btengine2.obj and btengine3.obj: what moves on the
-//! blulectric engine, standing upright.
-
-/// A face: its corners in 256ths of a block, its part of its sprite in pixels, and which sprite of
-/// compat1.png that is.
 pub type Part = ([[i16; 3]; 4], [i16; 4], u8);
 
 #[rustfmt::skip]

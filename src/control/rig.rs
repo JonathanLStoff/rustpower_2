@@ -1,7 +1,3 @@
-//! A computer with everything it reaches: its backplane's memory and the devices on its Redbus.
-//! The world side only answers what is where (`Site`); this keeps what one tick touches and says
-//! afterwards what has to be written back.
-
 use super::cpu::{Bus, El02, ONBOARD};
 use super::display::Display;
 use super::io_expander::IoExpander;
@@ -12,7 +8,6 @@ use std::collections::HashMap;
 
 type Nbt = HashMap<String, String>;
 
-/// A block on the Redbus.
 #[derive(Debug, Clone)]
 pub enum Device {
     Display(Box<Display>),
@@ -23,7 +18,7 @@ pub enum Device {
 }
 
 impl Device {
-    /// True for the blocks that answer on the Redbus.
+
     pub fn is(block: &str) -> bool {
         matches!(
             block,
@@ -106,21 +101,18 @@ impl Device {
     }
 }
 
-/// The world around a computer.
 pub trait Site {
-    /// The backplane block `bank` + 1 steps behind the computer. The chain ends at the first
-    /// None.
+
     fn backplane(&mut self, bank: usize) -> Option<Backplane>;
-    /// The device that answers to `address`, and where it stands.
+
     fn device(&mut self, address: u8) -> Option<([i32; 3], Device)>;
 }
 
-/// The computer's bus for one tick.
 pub struct Rig<'a, S: Site> {
     site: &'a mut S,
-    /// The banks looked at so far, and whether each was written to.
+
     banks: Vec<(Option<Backplane>, bool)>,
-    /// The addresses asked for so far.
+
     found: Vec<Found>,
 }
 
@@ -130,7 +122,6 @@ struct Found {
     written: bool,
 }
 
-/// What a tick changed outside the computer.
 #[derive(Debug, Default)]
 pub struct Changes {
     pub banks: Vec<(usize, Backplane)>,
@@ -215,7 +206,6 @@ impl<S: Site> Bus for Rig<'_, S> {
     }
 }
 
-/// Runs `cpu` for one world tick at `site`.
 pub fn tick(cpu: &mut El02, site: &mut impl Site) -> Changes {
     let mut rig = Rig::new(site);
     cpu.tick(&mut rig);
@@ -229,7 +219,6 @@ mod tests {
     use super::*;
     use crate::machine::disk::FloppyDisk;
 
-    /// A computer on a bench: display 1, drive 2 with a disk, expander 3 and some RAM modules.
     struct Bench {
         cpu: El02,
         devices: Vec<Device>,
@@ -261,8 +250,6 @@ mod tests {
             }
         }
 
-        /// One world tick of the computer and its devices. Everything goes through its saved
-        /// form, as in the world.
         fn tick(&mut self) {
             let mut nbt = Nbt::new();
             self.cpu.save(&mut nbt);
@@ -327,7 +314,7 @@ mod tests {
                 self.display().push_key(b);
                 self.run(8);
             }
-            // Looking a word up takes the original's processor about ten ticks.
+
             self.run(200);
         }
     }
@@ -363,7 +350,7 @@ mod tests {
         bench.type_line("6 7 * .");
         let text = bench.text();
         assert!(text.contains("42"), "no sum: {text:?}");
-        // Each backplane module adds 8 KB to what the first one leaves free.
+
         bench.type_line(": SQ DUP * ; 9 SQ .");
         let text = bench.text();
         assert!(text.contains("81"), "no word: {text:?}");
@@ -386,7 +373,6 @@ mod tests {
         assert_eq!(free(3) - one, 2 * 8192);
     }
 
-    /// Boots Forth, types each line and returns the bench with its last answers.
     fn session(disk: FloppyDisk, lines: &[&str]) -> Bench {
         let mut bench = Bench::new(disk, 2);
         bench.cpu.warm_boot();
@@ -410,11 +396,11 @@ mod tests {
             ],
         );
         let text = bench.text();
-        // Floored: -7 = 2 * -4 + 1.
+
         for answer in ["-4 1", "0 1 2 3 4", "77"] {
             assert!(text.contains(answer), "no {answer}: {text}");
         }
-        // The disk's own slip, kept: its `/` drops the quotient and `MOD` the remainder.
+
         bench.type_line("100 7 / .");
         assert!(bench.text().contains("100 7 / . 2"));
     }

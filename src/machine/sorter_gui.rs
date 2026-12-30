@@ -1,7 +1,3 @@
-//! Sorting Machine GUI layout and button logic (`ContainerSorter`/`GuiSorter`).
-//! 40 filter slots (8 columns x 5 rows), 8 column colours, mode 0..=6,
-//! auto mode 0..=2, default colour 0..=16.
-
 use super::logistics_gui::Layout;
 
 pub const SLOT_COUNT: usize = 40;
@@ -16,12 +12,10 @@ pub const BTN_AUTO_NEXT: i32 = 3;
 pub const BTN_AUTO_PREV: i32 = 4;
 pub const BTN_DEFCOLOR_NEXT: i32 = 5;
 pub const BTN_DEFCOLOR_PREV: i32 = 6;
-/// Column colour button: `BTN_COLUMN_NEXT + n` / `BTN_COLUMN_PREV + n`, n in 0..8.
+
 pub const BTN_COLUMN_NEXT: i32 = 10;
 pub const BTN_COLUMN_PREV: i32 = 20;
 
-/// Tile settings synced to the client in `entity.data` as
-/// `[mode, automode, defcolor, colors[0..8]]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SorterSettings {
     pub mode: i32,
@@ -51,7 +45,6 @@ impl SorterSettings {
         s
     }
 
-    /// Apply a menu button (wraps like `GuiSorter`).
     pub fn apply(&mut self, id: i32) {
         let wrap = |v: i32, d: i32, max: i32| (v + d).rem_euclid(max + 1);
         match id {
@@ -97,7 +90,6 @@ impl SorterSettings {
     }
 }
 
-/// `ContainerSorter`: 8x5 slots at (26,18) pitch 18, inventory at (8,140), 176x222.
 pub fn layout() -> Layout {
     let mut slots = Vec::with_capacity(SLOT_COUNT);
     for i in 0..5 {
@@ -112,7 +104,6 @@ pub fn layout() -> Layout {
     }
 }
 
-/// `GuiSorter.a(int,int,int)`: left click increments, right decrements.
 pub fn click(at: [f32; 2], right: bool, mode: i32) -> Option<i32> {
     let (x, y) = (at[0], at[1]);
     if (7.0..=21.0).contains(&x) {

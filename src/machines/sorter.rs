@@ -1,24 +1,3 @@
-//! Sorting Machine (`rustpower_2:sorting_machine`): port of `TileSorter` and `ContainerSorter`.
-//!
-//! Features:
-//! - 40-slot filter inventory (8 columns x 5 rows).
-//! - 8 independent channel color buttons (0 = none, 1..=16 = dye tag).
-//! - 7 operational routing modes:
-//!   - 0: Any item matching column (cycles columns).
-//!   - 1: One item of each type in column simultaneously (cycles columns).
-//!   - 2: Full stack matching (pulls full stack per column into column buffer).
-//!   - 3: All items matching across all columns.
-//!   - 4: Random / fallback with default color tagging.
-//!   - 5: Even distribution / fuzzy matching across columns.
-//!   - 6: Fuzzy matching with default color fallback.
-//! - 3 auto-modes:
-//!   - 0: Pulse mode (redstone triggered).
-//!   - 1: Auto mode (continuous Blutricity extraction).
-//!   - 2: Siphon / step mode (pulse counter).
-//! - Blutricity consumption: minimum 60V threshold, 25 W-t per item extracted.
-//! - Sided pneumatic tube routing: rear face ejects / bounces; front face accepts inputs.
-//! - Chunk reload persistence for all 40 slots, 8 channel buffers, modes and colors.
-
 use crate::core::foundation::{Packet211TileDesc, PacketError};
 use crate::core::machine_lib::{collect_one_stack, FilterMap, ItemCatalog, SlotRange, Slots};
 use crate::machine::base::{
@@ -30,36 +9,34 @@ use crate::{DyeColor, ItemStack};
 use rekkit_core::side::Direction;
 use std::collections::HashMap;
 
-/// Block ID in `rustpower_2`.
 pub const SORTER_BLOCK_ID: &str = "rustpower_2:sorting_machine";
-/// Tile entity name in `GameRegistry`.
+
 pub const SORTER_TE_NAME: &str = "RPSorter";
-/// Metadata index in `BlockMachine`.
+
 pub const SORTER_METADATA: u8 = 5;
-/// Extended ID index.
+
 pub const SORTER_EXTENDED_ID: u8 = 5;
-/// Total number of filter template slots (8 columns x 5 rows).
+
 pub const SORTER_SLOTS: usize = SLOT_COUNT;
-/// Number of color columns.
+
 pub const SORTER_COLUMNS: usize = COLUMNS;
-/// Number of rows per column.
+
 pub const SORTER_ROWS: usize = 5;
-/// Minimum operating voltage in Volts.
+
 pub const SORTER_MIN_VOLTAGE: f64 = 60.0;
-/// Power drawn per extracted item unit (W-t / Blutricity units).
+
 pub const SORTER_POWER_PER_ITEM: u32 = 25;
-/// Ticks between extraction and settling.
+
 pub const SORTER_ACTIVE_DELAY: u32 = 5;
-/// Tick interval when retrying or auto-pulling.
+
 pub const SORTER_SCHEDULE_DELAY: u32 = 10;
-/// GUI window dimensions.
+
 pub const GUI_SIZE: [u32; 2] = [176, 222];
-/// GUI title string.
+
 pub const GUI_TITLE: &str = "Sorting Machine";
-/// Input tube entry state.
+
 pub const TUBE_STATE_ENTER: i32 = 1;
 
-/// Convert color index (0..=16) to optional `DyeColor`.
 pub fn color_to_tag(c: u8) -> Option<DyeColor> {
     if c > 0 && c <= 16 {
         Some(DyeColor::from_u8(c - 1))
@@ -68,7 +45,6 @@ pub fn color_to_tag(c: u8) -> Option<DyeColor> {
     }
 }
 
-/// Convert optional `DyeColor` to color index (0..=16).
 pub fn tag_to_color(tag: Option<DyeColor>) -> u8 {
     match tag {
         Some(d) => (d as u8) + 1,
@@ -76,12 +52,10 @@ pub fn tag_to_color(tag: Option<DyeColor>) -> u8 {
     }
 }
 
-/// Slot coordinates `[x, y]` for the 40 filter slots matching `sorting_machine.json`.
 pub fn slot_positions() -> Vec<[f32; 2]> {
     layout().slots
 }
 
-/// `collectOneStackFuzzy`: up to a whole stack of the template's item.
 fn collect_whole_stack(
     inv: &mut Slots,
     range: SlotRange,
@@ -96,7 +70,6 @@ fn collect_whole_stack(
     collect_one_stack(inv, range, whole.as_ref(), cat)
 }
 
-/// `TileSorter` state machine.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TileSorter {
     pub rotation: Direction,
@@ -123,7 +96,7 @@ impl Default for TileSorter {
 }
 
 impl TileSorter {
-    /// Create a new Sorting Machine facing `rotation`.
+
     pub fn new(rotation: Direction) -> Self {
         Self {
             rotation,
@@ -144,22 +117,18 @@ impl TileSorter {
         }
     }
 
-    /// Front / input face where adjacent inventories are pulled and tube items enter.
     pub fn input_side(&self) -> Direction {
         self.rotation.opposite()
     }
 
-    /// Rear face where items are ejected into pneumatic tubes.
     pub fn output_side(&self) -> Direction {
         self.rotation
     }
 
-    /// Tubes can connect on both front and rear faces.
     pub fn can_connect_tube(&self, side: Direction) -> bool {
         side == self.rotation || side == self.input_side()
     }
 
-    /// Draw power if voltage is above threshold.
     pub fn draw_power(&mut self, amount: u32) -> bool {
         if self.voltage < SORTER_MIN_VOLTAGE {
             return false;
@@ -168,7 +137,6 @@ impl TileSorter {
         true
     }
 
-    /// Determine which column matches `ist` (0..7), or -2 for empty filter, or -1 for no match.
     pub fn get_column_match(&self, ist: &ItemStack, cat: &dyn ItemCatalog) -> i32 {
         let fmap = FilterMap::new(&self.contents, cat);
         if fmap.size() == 0 {
@@ -182,7 +150,6 @@ impl TileSorter {
         }
     }
 
-    /// Advance column index to next non-empty column, decrementing pulse count on wrap.
     pub fn step_column(&mut self) {
         for _ in 0..SORTER_COLUMNS {
             self.column = (self.column + 1) & 7;
@@ -199,7 +166,6 @@ impl TileSorter {
         self.column = 0;
     }
 
-    /// Ensure the current column has filter items; if not, advance to the next column.
     pub fn check_column(&mut self) {
         for row in 0..SORTER_ROWS {
             let idx = row * 8 + self.column as usize;
@@ -210,7 +176,6 @@ impl TileSorter {
         self.step_column();
     }
 
-    /// Whether all internal buffers (main + 8 channel buffers) are empty.
     pub fn is_buffer_empty(&self) -> bool {
         if !self.buffer.is_empty() {
             return false;
@@ -223,8 +188,6 @@ impl TileSorter {
         true
     }
 
-    /// `tryDrainBuffer(buf)`: hands on what `buf` holds until something is refused. False when
-    /// it held nothing.
     fn drain(buf: &mut TubeBuffer, handle_item: &mut dyn FnMut(&BufferedItem) -> bool) -> bool {
         if buf.is_empty() {
             return false;
@@ -243,7 +206,6 @@ impl TileSorter {
         true
     }
 
-    /// `tryDrainBuffer()`: the next buffer in turn that holds something. True when none did.
     pub fn try_drain_buffer(&mut self, handle_item: &mut dyn FnMut(&BufferedItem) -> bool) -> bool {
         for _ in 0..=SORTER_COLUMNS {
             self.draining += 1;
@@ -260,7 +222,6 @@ impl TileSorter {
         true
     }
 
-    /// Handle incoming tube item entering from adjacent tube (`tubeItemEnter`).
     pub fn tube_item_enter(
         &mut self,
         side: Direction,
@@ -270,7 +231,7 @@ impl TileSorter {
         cat: &dyn ItemCatalog,
         handle_item: &mut dyn FnMut(&BufferedItem) -> bool,
     ) -> bool {
-        // Rear bounce re-entry
+
         if side == self.rotation && state == TUBE_STATE_BOUNCE {
             let cm = self.get_column_match(&item, cat);
             let buf = if cm >= 0 && self.mode > 1 {
@@ -283,12 +244,10 @@ impl TileSorter {
             return true;
         }
 
-        // Must enter from the front input face in ENTER state
         if side != self.input_side() || state != TUBE_STATE_ENTER {
             return false;
         }
 
-        // Pulse mode respects powered state
         if self.automode == 0 && self.flags.powered {
             return false;
         }
@@ -330,13 +289,11 @@ impl TileSorter {
         true
     }
 
-    /// `fireMatch`.
     fn fire_match(&mut self) {
         self.flags.active = true;
         self.scheduled_tick = Some(SORTER_ACTIVE_DELAY);
     }
 
-    /// Extract matching items from adjacent inventory slice based on configured mode.
     pub fn handle_extract(
         &mut self,
         inv: &mut Slots,
@@ -350,7 +307,6 @@ impl TileSorter {
 
         let fmap = FilterMap::new(&self.contents, cat);
 
-        // Empty filter template: extract any 1 stack
         if fmap.size() == 0 {
             let coll = collect_one_stack(inv, range, None, cat);
             let Some(item) = coll else { return false };
@@ -368,7 +324,7 @@ impl TileSorter {
         }
 
         match self.mode {
-            // Mode 0: Any item matching current column
+
             0 => {
                 self.check_column();
                 let col = self.column as usize;
@@ -390,7 +346,6 @@ impl TileSorter {
                 true
             }
 
-            // Mode 1: One item of each type in current column
             1 => {
                 self.check_column();
                 let col = self.column as usize;
@@ -416,7 +371,6 @@ impl TileSorter {
                 true
             }
 
-            // Mode 2: Full stack of each item in a column
             2 => {
                 let mut found_col = None;
                 for col in 0..SORTER_COLUMNS {
@@ -448,7 +402,6 @@ impl TileSorter {
                 true
             }
 
-            // Mode 3: All items / any stack across all columns
             3 => {
                 let sm = fmap.match_any_stack(inv, range);
                 if sm < 0 {
@@ -471,7 +424,6 @@ impl TileSorter {
                 true
             }
 
-            // Mode 4: Any matching stack, or fallback to defcolor
             4 => {
                 let sm = fmap.match_any_stack(inv, range);
                 let coll = if sm < 0 {
@@ -501,7 +453,6 @@ impl TileSorter {
                 true
             }
 
-            // Mode 5: As mode 3, but up to a whole stack whatever the template counts
             5 => {
                 let sm = fmap.match_any_stack(inv, range);
                 if sm < 0 {
@@ -524,7 +475,6 @@ impl TileSorter {
                 true
             }
 
-            // Mode 6: Fuzzy match with defcolor fallback
             6 => {
                 let sm = fmap.match_any_stack(inv, range);
                 let coll = if sm < 0 {
@@ -558,13 +508,10 @@ impl TileSorter {
         }
     }
 
-    /// Whether this tick does anything that needs the inventory in front.
     pub fn is_due(&self, powered: bool) -> bool {
         powered != self.flags.powered || self.scheduled_tick.is_some_and(|t| t <= 1)
     }
 
-    /// One game tick: the redstone edge (`onBlockNeighborChange`), the scheduling in `g()`, and
-    /// the scheduled tick when it is due.
     pub fn tick(
         &mut self,
         powered: bool,
@@ -613,12 +560,10 @@ impl TileSorter {
         }
     }
 
-    /// Whether it extracts without a new pulse.
     fn pulls(&self) -> bool {
         self.automode == 1 || self.automode == 2 && self.pulses > 0
     }
 
-    /// `onTileTick`.
     fn on_tile_tick(
         &mut self,
         inv: &mut Slots,
@@ -627,7 +572,7 @@ impl TileSorter {
         handle_item: &mut dyn FnMut(&BufferedItem) -> bool,
     ) {
         if self.pulls() && !self.flags.active {
-            // `autoTick`.
+
             if self.handle_extract(inv, range, cat, handle_item) {
                 self.fire_match();
             } else {
@@ -654,7 +599,6 @@ impl TileSorter {
         }
     }
 
-    /// `onBlockRemoval`: what is still buffered.
     pub fn take_all_for_drop(&mut self) -> Vec<ItemStack> {
         let channels = self.channel_buffers.iter_mut();
         let mut out = self.buffer.take_all_for_drop();
@@ -662,7 +606,6 @@ impl TileSorter {
         out
     }
 
-    /// Process GUI networking packet event (`ContainerSorter.handleGuiEvent`).
     pub fn handle_gui_event(&mut self, event_id: u8, data: &[u8]) {
         match event_id {
             1 => {
@@ -694,7 +637,6 @@ impl TileSorter {
         }
     }
 
-    /// Serialize machine state to string key-value map for chunk reload persistence (Level 5 contract).
     pub fn to_nbt(&self) -> HashMap<String, String> {
         let mut map = HashMap::new();
         map.insert("rotation".into(), (self.rotation as u8).to_string());
@@ -728,7 +670,6 @@ impl TileSorter {
         map
     }
 
-    /// Reconstitute machine state from string key-value map.
     pub fn from_nbt(map: &HashMap<String, String>) -> Self {
         let mut s = Self::new(Direction::North);
         if let Some(r) = map.get("rotation").and_then(|v| v.parse::<u8>().ok()) {
@@ -788,12 +729,10 @@ impl TileSorter {
         s
     }
 
-    /// Encode state into 2-byte packet payload: `[rotation, ps]`.
     pub fn write_to_packet(&self) -> [u8; 2] {
         [self.rotation as u8, self.flags.to_bits()]
     }
 
-    /// Decode state from 2-byte packet payload: `[rotation, ps]`.
     pub fn read_from_packet(&mut self, data: &[u8]) -> Result<(), PacketError> {
         if data.len() < 2 {
             return Err(PacketError::BadVlc);
@@ -811,7 +750,6 @@ impl TileSorter {
         Ok(())
     }
 
-    /// Build Packet 211 Tile Description descriptor.
     pub fn write_tile_packet(&self, x: i32, y: i32, z: i32) -> Packet211TileDesc {
         let payload = self.write_to_packet();
         Packet211TileDesc {
@@ -823,7 +761,6 @@ impl TileSorter {
         }
     }
 
-    /// Apply incoming Packet 211 Tile Description payload.
     pub fn handle_tile_packet(&mut self, pkt: &Packet211TileDesc) -> Result<(), PacketError> {
         if pkt.sub_id != SUBID_TILE_MACHINE {
             return Err(PacketError::BadVlc);
@@ -921,13 +858,11 @@ mod tests {
         let mut sorter = TileSorter::new(Direction::North);
         let cat = PlainCatalog;
 
-        // Empty filter matches -2
         let iron = ItemStack::new("minecraft:iron_ingot", 1);
         assert_eq!(sorter.get_column_match(&iron, &cat), -2);
 
-        // Put iron in col 2, row 0 (index 2)
         sorter.contents[2] = Some(iron.clone());
-        // Put gold in col 5, row 1 (index 13)
+
         let gold = ItemStack::new("minecraft:gold_ingot", 1);
         sorter.contents[13] = Some(gold.clone());
 
@@ -942,8 +877,8 @@ mod tests {
     fn sorter_mode_0_extract_and_cycle() {
         let mut sorter = TileSorter::new(Direction::North);
         let cat = PlainCatalog;
-        sorter.colors[0] = 3; // Col 0 is Blue (tag 3)
-        sorter.colors[1] = 5; // Col 1 is Yellow (tag 5)
+        sorter.colors[0] = 3;
+        sorter.colors[1] = 5;
         sorter.contents[0] = Some(ItemStack::new("minecraft:cobblestone", 1));
         sorter.contents[1] = Some(ItemStack::new("minecraft:sand", 1));
 
@@ -953,19 +888,17 @@ mod tests {
         ];
         let range = SlotRange::all(2);
 
-        // Current column is 0; cobblestone matches (extracts 1 as template count is 1)
         assert_eq!(sorter.column, 0);
         let ok = sorter.handle_extract(&mut inv, range, &cat, &mut |_| true);
         assert!(ok);
         assert_eq!(sorter.power_drawn, 25.0);
-        assert_eq!(sorter.column, 1); // Advanced to column 1
-        assert_eq!(inv[1].as_ref().unwrap().count, 63); // 1 cobblestone extracted
+        assert_eq!(sorter.column, 1);
+        assert_eq!(inv[1].as_ref().unwrap().count, 63);
 
-        // Next extract pulls sand from column 1
         let ok2 = sorter.handle_extract(&mut inv, range, &cat, &mut |_| true);
         assert!(ok2);
-        assert_eq!(inv[0].as_ref().unwrap().count, 9); // 1 sand extracted
-        assert_eq!(sorter.column, 0); // Cycled back to 0
+        assert_eq!(inv[0].as_ref().unwrap().count, 9);
+        assert_eq!(sorter.column, 0);
     }
 
     #[test]
@@ -992,7 +925,7 @@ mod tests {
     #[test]
     fn sorter_voltage_threshold() {
         let mut sorter = TileSorter::new(Direction::North);
-        sorter.voltage = 59.9; // Below 60V threshold
+        sorter.voltage = 59.9;
         let cat = PlainCatalog;
 
         let mut inv = vec![Some(ItemStack::new("minecraft:dirt", 10))];
@@ -1005,16 +938,16 @@ mod tests {
     #[test]
     fn sorter_gui_event_sync() {
         let mut sorter = TileSorter::new(Direction::North);
-        sorter.handle_gui_event(1, &[4]); // mode = 4
+        sorter.handle_gui_event(1, &[4]);
         assert_eq!(sorter.mode, 4);
 
-        sorter.handle_gui_event(2, &[3, 12]); // col 3 = color 12
+        sorter.handle_gui_event(2, &[3, 12]);
         assert_eq!(sorter.colors[3], 12);
 
-        sorter.handle_gui_event(3, &[8]); // defcolor = 8
+        sorter.handle_gui_event(3, &[8]);
         assert_eq!(sorter.defcolor, 8);
 
-        sorter.handle_gui_event(4, &[1]); // automode = 1
+        sorter.handle_gui_event(4, &[1]);
         assert_eq!(sorter.automode, 1);
     }
 
@@ -1052,10 +985,9 @@ mod tests {
         sorter.colors[1] = 6;
         sorter.contents[1] = Some(ItemStack::new("minecraft:redstone", 1));
 
-        // Tube item enters from front face
         let redstone = ItemStack::new("minecraft:redstone", 4);
         let routed = sorter.tube_item_enter(
-            Direction::South, // front face
+            Direction::South,
             TUBE_STATE_ENTER,
             redstone.clone(),
             None,
@@ -1065,9 +997,8 @@ mod tests {
         assert!(routed);
         assert_eq!(sorter.power_drawn, (25 * 4) as f64);
 
-        // Bounced item enters from rear face
         let bounced = sorter.tube_item_enter(
-            Direction::North, // rear face
+            Direction::North,
             TUBE_STATE_BOUNCE,
             redstone,
             color_to_tag(6),
@@ -1122,7 +1053,6 @@ mod tests {
         out
     }
 
-    /// Every mode: all that leaves the chest comes out of the back, in its column's colour.
     #[test]
     fn nothing_is_lost_in_any_mode() {
         for mode in 0..=6 {
@@ -1183,7 +1113,7 @@ mod tests {
             s.automode = automode;
             s.contents[0] = Some(ItemStack::new("minecraft:sand", 1));
             let mut inv = vec![Some(ItemStack::new("minecraft:sand", 64))];
-            // Held on, then released: still one.
+
             let mut out = run(&mut s, 60, true, &mut inv, true);
             out.extend(run(&mut s, 60, false, &mut inv, true));
             assert_eq!(out.len(), 1, "automode {automode}");

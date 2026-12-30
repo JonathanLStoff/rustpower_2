@@ -1,46 +1,33 @@
-//! Pneumatic tube (`TileTube`) with the in-flight item simulation of `TubeFlow`.
-//!
-//! Pure logic. Every tick each item gains `power + 16` progress; at 128 it is either scheduled
-//! (its exit side chosen by the router) or, when already scheduled, handed to the neighbour. The
-//! engine answers the questions in [`FlowContext`]. Loose ejection happens only when the tube has no
-//! connection at all, otherwise an item that nobody takes bounces back inside the tube
-//! (mode 2), so items never leak into the world through normal operation.
-
 use super::magtube::{TubeItem, TUBE_BASE_STEP, TUBE_PROGRESS_DONE};
 use crate::ItemStack;
 use serde::{Deserialize, Serialize};
 
-/// Normal routing mode (to an inventory or a tube that accepts in state 0).
 pub const MODE_NORMAL: u8 = 1;
-/// Bounce/overflow mode: the item found no taker and may only travel to state-2 acceptors.
+
 pub const MODE_BOUNCE: u8 = 2;
-/// Retrieved item: first try mode 3 routing, falling back to normal.
+
 pub const MODE_RETRIEVE: u8 = 3;
 
-/// What the world around a tube answers.
 pub trait FlowContext {
-    /// `TubeLib.findRoute(world, wc, item, sides, mode, lastDir)`: the exit side or -1.
+
     fn find_route(&mut self, ti: &TubeItem, sides: u8, mode: u8, last_dir: u8) -> i32;
-    /// Hand the item to the neighbour across `ti.side`: a flow tube always takes it
-    /// (`addTubeItem`), another connectable via `tubeItemEnter((side ^ 1), mode, ti)`.
-    /// True when all of it went; what is left of a stack taken in part stays in `ti`.
+
     fn pass_to_tube(&mut self, ti: &mut TubeItem) -> bool;
-    /// `handleItem`: `MachineLib.addToInventory` into the neighbour inventory. As above.
+
     fn add_to_inventory(&mut self, ti: &mut TubeItem) -> bool;
-    /// `MachineLib.ejectItem`: no connection at all, the item leaves as an entity.
+
     fn eject(&mut self, item: ItemStack);
 }
 
-/// Tube tile state.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Tube {
     pub contents: Vec<TubeItem>,
     pub last_dir: u8,
-    /// 0 unpainted, 1..16 dye.
+
     pub paint_color: u8,
-    /// Per side, a cover id when fitted.
+
     pub covers: [Option<u16>; 6],
-    /// `TileRestrictTube`: a tube whose `tubeWeight` is 1,000,000 (overflow route of last resort).
+
     #[serde(default)]
     pub restrictor: bool,
     #[serde(skip)]
@@ -52,7 +39,7 @@ fn lowest_bit(m: u8) -> u8 {
 }
 
 impl Tube {
-    /// `getTubeConnectableSides`.
+
     pub fn connectable_sides(&self) -> u8 {
         let mut tr = 63u8;
         for (i, c) in self.covers.iter().enumerate() {
@@ -65,14 +52,14 @@ impl Tube {
     pub fn con_class(&self) -> i32 {
         self.paint_color as i32
     }
-    /// A restrictor tube (`getExtendedID` 9 in the original) instead of a plain tube.
+
     pub fn new_restrictor() -> Self {
         Tube {
             restrictor: true,
             ..Tube::default()
         }
     }
-    /// `tubeWeight`: 0 for a plain tube, 1,000,000 for `TileRestrictTube`.
+
     pub fn tube_weight(&self) -> i32 {
         if self.restrictor {
             1_000_000
@@ -81,7 +68,6 @@ impl Tube {
         }
     }
 
-    /// `TileTube.tryPaint`: paint the tube core (part 29) with dye `color` (1..16).
     pub fn try_paint(&mut self, part: i32, _side: u8, color: u8) -> bool {
         if part == 29 {
             if self.paint_color == color {
@@ -98,11 +84,11 @@ impl Tube {
     fn colour_ok(&self, ti: &TubeItem) -> bool {
         !(ti.color != 0 && self.paint_color != 0 && ti.color != self.paint_color)
     }
-    /// `tubeItemCanEnter`.
+
     pub fn tube_item_can_enter(&self, state: u8, ti: &TubeItem) -> bool {
         self.colour_ok(ti) && state == 0
     }
-    /// `tubeItemEnter`: only in state 0 and when the colours agree.
+
     pub fn tube_item_enter(&mut self, side: u8, state: u8, mut ti: TubeItem) -> bool {
         if state != 0 || !self.colour_ok(&ti) {
             return false;
@@ -111,12 +97,12 @@ impl Tube {
         self.add(ti);
         true
     }
-    /// `addTubeItem`: handed over by a neighbouring flow, which was travelling the other way.
+
     pub fn add_tube_item(&mut self, mut ti: TubeItem) {
         ti.side ^= 1;
         self.add(ti);
     }
-    /// `TubeFlow.add`.
+
     pub fn add(&mut self, mut ti: TubeItem) {
         ti.progress = 0;
         ti.scheduled = false;
@@ -130,7 +116,6 @@ impl Tube {
         self.last_dir = if m == 0 { 0 } else { lowest_bit(m) };
     }
 
-    /// `flow.schedule`: choose the exit side. `cons` is `getConnections`.
     fn schedule<C: FlowContext>(&mut self, ti: &mut TubeItem, cons: u8, ctx: &mut C) {
         ti.scheduled = true;
         ti.progress = 0;
@@ -178,7 +163,6 @@ impl Tube {
         }
     }
 
-    /// `TubeFlow.update` (server side). Returns whether anything changed.
     pub fn update<C: FlowContext>(&mut self, cons: u8, ctx: &mut C) -> bool {
         if self.contents.is_empty() {
             return false;
@@ -212,7 +196,6 @@ impl Tube {
         changed
     }
 
-    /// The end of `TubeFlow.update`: hands on what has come to the side it leaves by.
     pub fn settle<C: FlowContext>(&mut self, done: Vec<TubeItem>, cons: u8, ctx: &mut C) -> bool {
         let changed = !done.is_empty();
         for mut ti in done {
@@ -236,7 +219,6 @@ impl Tube {
         changed
     }
 
-    /// `onRemove`: everything inside drops.
     pub fn take_all_for_drop(&mut self) -> Vec<ItemStack> {
         self.contents
             .drain(..)
@@ -246,40 +228,38 @@ impl Tube {
     }
 }
 
-/// What a tube or accelerator holds, as its block entity keeps it and clients get it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Load {
     pub contents: Vec<TubeItem>,
-    /// The game time `contents` were last moved on at.
+
     pub at: i64,
 }
 
 impl Load {
-    /// None for text that is no load: nothing to write over.
+
     pub fn read(text: &str) -> Option<Self> {
         serde_json::from_str(text).ok()
     }
-    /// The text to save; empty with nothing inside.
+
     pub fn text(&self) -> String {
         if self.contents.is_empty() {
             return String::new();
         }
         serde_json::to_string(self).unwrap_or_default()
     }
-    /// Whether something turns or leaves on the next tick.
+
     pub fn due(&self) -> bool {
         self.contents
             .iter()
             .any(|ti| ti.progress + step(ti) >= TUBE_PROGRESS_DONE)
     }
-    /// A tick in which nothing turns or leaves.
+
     pub fn advance(&mut self) {
         for ti in &mut self.contents {
             ti.progress += step(ti);
         }
     }
-    /// How far from the tube's centre towards its side `ti` is, `after` ticks on
-    /// (`TileTubeRenderer`): it comes in from its side, and leaves by it once scheduled.
+
     pub fn out(ti: &TubeItem, after: f32) -> f32 {
         let done = TUBE_PROGRESS_DONE as f32;
         let way = (ti.progress as f32 + after.max(0.0) * step(ti) as f32).clamp(0.0, done) / done;
@@ -356,7 +336,7 @@ mod tests {
             tube_takes: true,
             ..Default::default()
         };
-        // entered from side 2 (north face), exits side 3; two connections only
+
         let cons = (1 << 2) | (1 << 3);
         assert!(t.tube_item_enter(2, 0, TubeItem::new(2, stack(1))));
         run(&mut t, cons, &mut c, 7);
@@ -379,7 +359,7 @@ mod tests {
             routes: vec![4],
             ..Default::default()
         };
-        let cons = 0b111100; // sides 2..5
+        let cons = 0b111100;
         t.tube_item_enter(2, 0, TubeItem::new(2, stack(1)));
         run(&mut t, cons, &mut c, 8);
         assert_eq!(t.contents[0].side, 4);
@@ -471,7 +451,6 @@ mod tests {
         t.update(0, &mut c);
         assert_eq!(c.ejected.len(), 1);
 
-        // exit side no longer connected but another is: turn to the lowest connection
         t.contents.push(ti);
         t.update(1 << 4, &mut c);
         assert_eq!(t.contents[0].side, 4);
@@ -503,7 +482,7 @@ mod tests {
             ..Default::default()
         };
         let mut ti = TubeItem::new(2, stack(1));
-        ti.power = 112; // 112+16 = 128 per tick
+        ti.power = 112;
         t.tube_item_enter(2, 0, ti);
         let cons = (1 << 2) | (1 << 3);
         t.update(cons, &mut c);

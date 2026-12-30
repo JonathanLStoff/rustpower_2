@@ -1,6 +1,3 @@
-//! rustpower_2 on the newest Horizon mod API: each machine's block entity ticks the domain
-//! logic through the glue in `glue/`.
-
 mod containers;
 mod glue;
 mod screens;
@@ -28,7 +25,6 @@ use mod_api::{
 use rp2::flora::Near;
 use rp2::machine::project_table::Plan;
 
-/// The blocks whose block entity ticks.
 const TICKING: &[&str] = &[
     "lamp_lit",
     "lamp_inverted",
@@ -122,7 +118,6 @@ const TICKING: &[&str] = &[
     "grate",
 ];
 
-/// Blocks that put out a redstone signal.
 const SOURCES: &[&str] = &[
     "redstone_tube",
     "frame_redstone_tube",
@@ -161,11 +156,9 @@ const SOURCES: &[&str] = &[
     "regulator",
 ];
 
-/// Holds the screens' shared input state.
 #[derive(Clone, Default)]
 struct Machine(Arc<screens::Input>);
 
-/// Blocks whose front turns to the player who places them.
 const FACING: &[&str] = &[
     "accelerator",
     "backplane",
@@ -216,13 +209,10 @@ const FACING: &[&str] = &[
     "wind_turbine",
 ];
 
-/// The tools that act on a clicked block.
 const TOOLS: &[&str] = &["screwdriver", "sonic_screwdriver", "voltmeter"];
 
-/// Seeds of the mod: they become crops.
 const SEEDS: &str = "rustpower_2:flax_seeds";
 
-/// The tubes: what they join, and their paint.
 struct Tube;
 
 const TUBES: &[&str] = &[
@@ -266,7 +256,6 @@ impl BlockPart for Tube {
     }
 }
 
-/// Wires that do not join every other wire.
 const COLOURED: &[&str] = &[
     "wire_red_alloy",
     "wire_jacketed",
@@ -289,7 +278,6 @@ impl BlockPart for Placed {
     }
 }
 
-/// What a sickle sweeps: crops and leaves.
 const SWEPT: &[&str] = &[
     "minecraft:wheat",
     "minecraft:carrots",
@@ -316,7 +304,6 @@ const SWEPT: &[&str] = &[
     "rustpower_2:rubber_leaves",
 ];
 
-/// A block with a screen: a click opens it, whatever its template does.
 struct Clicked;
 
 #[mod_api::horizon_part]
@@ -333,7 +320,7 @@ impl BlockPart for Clicked {
         let id = game.item_id(held.item());
         let tool = id.strip_prefix("rustpower_2:");
         if tool.is_some_and(|t| TOOLS.contains(&t)) {
-            // On to the tool's own use.
+
             return Some(InteractionResult::Pass);
         }
         if glue::tools::click(&mut game, event.click.pos) {
@@ -356,7 +343,6 @@ impl BlockPart for Clicked {
     }
 }
 
-/// A project table about to break takes back the result it offers.
 struct Table;
 
 #[mod_api::horizon_part]
@@ -384,12 +370,11 @@ impl BlockPart for Swept {
             let mut game = game.with_player(event.player, event.tool);
             glue::tools::harvest(&mut game, event.pos);
         }
-        // The broken block itself goes as usual.
+
         None
     }
 }
 
-/// An ore gives its experience; the engine leaves it out for silk touch.
 struct Gem(rp2::ores::Ore);
 
 #[mod_api::horizon_part]
@@ -407,8 +392,6 @@ impl BlockPart for Gem {
     }
 }
 
-/// Template blocks the machine drives itself: vanilla's repeater must not act on the gates,
-/// nor its dispenser spit out a machine's contents.
 const HELD_BACK: &[&str] = &[
     "not_gate",
     "and_gate",
@@ -462,7 +445,6 @@ impl BlockPart for HeldBack {
     }
 }
 
-/// The rubber sapling and flax grow from their block entities, not as vanilla's oak and wheat.
 struct Sapling;
 
 fn plant_state(level: &dyn mod_api::LevelHost, state: BlockState) -> Near {
@@ -473,7 +455,6 @@ fn plant_state(level: &dyn mod_api::LevelHost, state: BlockState) -> Near {
     })
 }
 
-/// The block `up` blocks above `pos`, as a plant looks at it.
 fn plant_at(level: &dyn mod_api::LevelHost, pos: mod_api::BlockPos, up: i32) -> Near {
     match level.block_state([pos.x, pos.y + up, pos.z]) {
         Some(state) => plant_state(level, state),
@@ -526,7 +507,7 @@ impl BlockPart for Sapling {
     }
 
     fn perform_bonemeal(&self, level: &mut dyn LevelWriteHost, event: &mut PerformBonemealEvent) {
-        // Ripe at once; its block entity puts out the top.
+
         let pos = [event.pos.x, event.pos.y, event.pos.z];
         level.set_block_property(pos, "age", "7", 3);
     }
@@ -557,8 +538,6 @@ impl ItemPart for Tool {
     }
 }
 
-/// A can of paint fills a dry brush in the hotbar, a battery tops up
-/// a sonic screwdriver.
 struct Can;
 
 #[mod_api::horizon_part]
@@ -575,8 +554,6 @@ impl ItemPart for Can {
     }
 }
 
-/// Indigo dye on a sheep (`ItemDyeIndigo.useItemOnEntity`): an unsheared sheep that is not
-/// blue yet turns blue (colour 11), and one dye is used up. Vanilla only takes its own dyes.
 struct Indigo;
 
 #[mod_api::horizon_part]
@@ -611,7 +588,6 @@ impl ItemPart for Indigo {
     }
 }
 
-/// A cover, panel or half block: one more goes into a space that already holds some.
 struct Cover;
 
 #[mod_api::horizon_part]
@@ -632,7 +608,6 @@ impl ItemPart for Cover {
     }
 }
 
-/// The block that holds several covers.
 struct Shared;
 
 #[mod_api::horizon_part]
@@ -669,12 +644,11 @@ impl BlockEntityPart for Shared {
     }
 }
 
-/// The canvas bag: a right-click opens the 27 slots it carries, and no bag goes into a bag.
 struct Bag {
     id: &'static str,
     title: &'static str,
     slots: usize,
-    /// Opened by a sneaking player only: the seed bag plants otherwise.
+
     sneaking: bool,
 }
 
@@ -720,7 +694,7 @@ impl MenuPart for Bag {
         event.may_place &= if self.id == screens::CANVAS_BAG {
             item.id(host) != self.id
         } else {
-            // One kind of seed to a bag.
+
             let mut held = (0..self.slots).filter_map(|at| event.context.slot(event.container, at));
             rp2::items::seed_bag::crop(&item.id(host)).is_some() && held.all(|s| s.item() == item)
         };
@@ -835,7 +809,6 @@ fn tick(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
 #[mod_api::horizon_part]
 impl BlockPart for Machine {}
 
-/// The `facing` of a block's state on the client.
 fn facing(host: &dyn ClientHost, state: BlockState) -> Option<String> {
     let state = host.block_state_string(state)?;
     let (_, rest) = state.split_once("facing=")?;
@@ -926,7 +899,7 @@ impl BlockEntityPart for Machine {
         let mut data = event.data.to_vec();
         let text = glue::computer::text(host, event.pos);
         if !text.is_empty() {
-            // The menu's numbers come padded; the characters follow the terminal's own.
+
             data.resize(rp2::control::panel::DISPLAY_HEAD, 0);
             data.extend(text);
         }
@@ -970,7 +943,6 @@ impl BlockEntityPart for Machine {
     }
 }
 
-/// The redstone side of a block that signals.
 struct Source;
 
 #[mod_api::horizon_part]
@@ -984,7 +956,7 @@ impl BlockPart for Source {
         let Ok(block) = mod_api::BlockMetadata::name(&states, event.state.block()) else {
             return;
         };
-        // Wires only power what is beside them: strong power would come back through a block.
+
         if event.direct && rp2::logic::is_wire(block) {
             return;
         }
@@ -1050,7 +1022,7 @@ impl mod_api::Hooks for RedPower {
     }
 
     fn item_picked_up(&self, host: &mut dyn ServerHost, event: &mut ItemPickedUpEvent<'_>) {
-        // It is asked at every touch, also while the item cannot be taken yet.
+
         let ready = event.item.pickup_delay(host) == Some(0);
         let Some(lying) = event.item.stack(host).filter(|_| ready) else {
             return;
@@ -1127,7 +1099,7 @@ impl mod_api::Hooks for RedPower {
     }
 
     fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
-        // The alloy furnace reads its own recipe table (core/foundation.rs); this only lets the JSON load.
+
         r.register_recipe_type("rustpower_2:alloy_furnace");
         r.register_raw_recipe_serializer("rustpower_2:alloy_furnace", "rustpower_2:alloy_furnace");
         let _ = game::DUST.set(r.particle_key("minecraft:dust"));

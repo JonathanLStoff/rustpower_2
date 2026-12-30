@@ -1,22 +1,13 @@
-//! Management GUIs & Containers: Regulator, Manager, Assembler.
-//!
-//! Provides Level 3 GUI layouts, container definitions, and networking event synchronization for:
-//! - Regulator (`rustpower_2:regulator`): 27 slots (9 stock template, 9 buffer, 9 excess export filter).
-//! - Manager (`rustpower_2:manager`): 24 slots (6 columns x 4 rows) for inventory synchronization.
-//! - Assembler (`rustpower_2:assembler`): 34 slots (16 template selector slots, 18 component storage slots).
-
 pub use super::logistics_gui::{
     regulator_layout, Layout, BTN_COLOR_NEXT, BTN_COLOR_PREV, BTN_MODE_NEXT, BTN_MODE_PREV,
 };
 use serde::{Deserialize, Serialize};
 
-/// Button IDs for management GUIs.
 pub const BTN_CHANNEL_NEXT: i32 = 10;
 pub const BTN_CHANNEL_PREV: i32 = 11;
 pub const BTN_THRESHOLD_INC: i32 = 12;
 pub const BTN_THRESHOLD_DEC: i32 = 13;
 
-/// Full GUI descriptor for management screens matching contract specifications.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ManagementGuiLayout {
     pub title: &'static str,
@@ -25,8 +16,6 @@ pub struct ManagementGuiLayout {
     pub inventory: [f32; 2],
 }
 
-/// GUI layout for Regulator (`rustpower_2:regulator`).
-/// 27 slots: 3x3 template, 3x3 buffer, 3x3 excess filter.
 pub fn regulator_gui_layout() -> ManagementGuiLayout {
     let base = regulator_layout();
     ManagementGuiLayout {
@@ -37,8 +26,6 @@ pub fn regulator_gui_layout() -> ManagementGuiLayout {
     }
 }
 
-/// GUI layout for Manager (`rustpower_2:manager`).
-/// 24 slots: 6 columns x 4 rows from [44, 18] with 18px pitch; inventory at [8, 104].
 pub fn manager_layout() -> Layout {
     let mut slots = Vec::with_capacity(24);
     for row in 0..4 {
@@ -53,7 +40,6 @@ pub fn manager_layout() -> Layout {
     }
 }
 
-/// GUI layout descriptor for Manager.
 pub fn manager_gui_layout() -> ManagementGuiLayout {
     let base = manager_layout();
     ManagementGuiLayout {
@@ -64,21 +50,15 @@ pub fn manager_gui_layout() -> ManagementGuiLayout {
     }
 }
 
-/// GUI layout for Assembler (`rustpower_2:assembler`).
-/// 34 slots:
-/// - 16 template selectors (8 columns x 2 rows) at [8, 18] with 18px pitch.
-/// - 18 storage slots (9 columns x 2 rows) at [8, 63] with 18px pitch.
-///
-/// Inventory at [8, 113].
 pub fn assembler_layout() -> Layout {
     let mut slots = Vec::with_capacity(34);
-    // 16 template selector slots
+
     for row in 0..2 {
         for col in 0..8 {
             slots.push([8.0 + col as f32 * 18.0, 18.0 + row as f32 * 18.0]);
         }
     }
-    // 18 storage slots
+
     for row in 0..2 {
         for col in 0..9 {
             slots.push([8.0 + col as f32 * 18.0, 63.0 + row as f32 * 18.0]);
@@ -91,7 +71,6 @@ pub fn assembler_layout() -> Layout {
     }
 }
 
-/// GUI layout descriptor for Assembler.
 pub fn assembler_gui_layout() -> ManagementGuiLayout {
     let base = assembler_layout();
     ManagementGuiLayout {
@@ -102,7 +81,6 @@ pub fn assembler_gui_layout() -> ManagementGuiLayout {
     }
 }
 
-/// Sync settings for Regulator inventory maintenance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct RegulatorSettings {
     pub mode: u8,
@@ -124,7 +102,6 @@ impl RegulatorSettings {
     }
 }
 
-/// Sync settings for Manager stock balancing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct ManagerSettings {
     pub channel: u8,
@@ -143,7 +120,6 @@ impl ManagerSettings {
     }
 }
 
-/// Sync settings for Assembler bundled cable deployment and plan item.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct AssemblerSettings {
     pub active_channel_mask: u16,
@@ -181,19 +157,16 @@ mod tests {
         assert_eq!(layout.size, [211.0, 167.0]);
         assert_eq!(layout.slots.len(), 27);
 
-        // Template slot 0
         assert_eq!(layout.slots[0], [8.0, 18.0]);
-        // Template slot 8
+
         assert_eq!(layout.slots[8], [44.0, 54.0]);
 
-        // Buffer slot 0 (index 9)
         assert_eq!(layout.slots[9], [80.0, 18.0]);
-        // Buffer slot 8 (index 17)
+
         assert_eq!(layout.slots[17], [116.0, 54.0]);
 
-        // Export filter slot 0 (index 18)
         assert_eq!(layout.slots[18], [152.0, 18.0]);
-        // Export filter slot 8 (index 26)
+
         assert_eq!(layout.slots[26], [188.0, 54.0]);
     }
 
@@ -218,13 +191,11 @@ mod tests {
         assert_eq!(layout.size, [176.0, 195.0]);
         assert_eq!(layout.slots.len(), 34);
 
-        // Template selector slots (0..16)
         assert_eq!(layout.slots[0], [8.0, 18.0]);
         assert_eq!(layout.slots[7], [134.0, 18.0]);
         assert_eq!(layout.slots[8], [8.0, 36.0]);
         assert_eq!(layout.slots[15], [134.0, 36.0]);
 
-        // Storage slots (16..34)
         assert_eq!(layout.slots[16], [8.0, 63.0]);
         assert_eq!(layout.slots[24], [152.0, 63.0]);
         assert_eq!(layout.slots[25], [8.0, 81.0]);

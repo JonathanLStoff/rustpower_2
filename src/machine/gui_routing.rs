@@ -1,15 +1,3 @@
-//! Routing GUIs & Containers: Filter, Sorter, Retriever.
-//!
-//! Provides unified access and contract-backed level 3 GUI definitions for:
-//! - Filter (`rustpower_2:filter`, `ContainerFilter` / `GuiFilter`):
-//!   9 ghost filter slots, tube color tag assignment button (0..=16).
-//! - Sorting Machine (`rustpower_2:sorting_machine`, `ContainerSorter` / `GuiSorter`):
-//!   40 filter slots across 8 color channels, mode selection (0..=6), auto mode (0..=2),
-//!   default color (0..=16), and per-column color selectors.
-//! - Retriever (`rustpower_2:retriever`, `ContainerRetriever` / `GuiRetriever`):
-//!   9 request filter template slots, mode selection, routing color tag selector (0..=16),
-//!   and Blutricity buffer monitoring.
-
 pub use super::logistics_gui::{
     apply_button as retriever_apply_button, retriever_click, retriever_layout, BTN_COLOR_NEXT,
     BTN_COLOR_PREV, BTN_MODE_NEXT, BTN_MODE_PREV,
@@ -23,7 +11,6 @@ pub use super::sorter_gui::{
     SLOT_COUNT as SORTER_SLOT_COUNT,
 };
 
-/// Container layout specification for routing machine screens.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RoutingGuiLayout {
     pub title: &'static str,
@@ -32,7 +19,6 @@ pub struct RoutingGuiLayout {
     pub inventory: [f32; 2],
 }
 
-/// Retrieve the GUI layout for Filter (`rustpower_2:filter`).
 pub fn filter_gui_layout() -> RoutingGuiLayout {
     let base = filter_layout();
     RoutingGuiLayout {
@@ -43,7 +29,6 @@ pub fn filter_gui_layout() -> RoutingGuiLayout {
     }
 }
 
-/// Retrieve the GUI layout for Sorting Machine (`rustpower_2:sorting_machine`).
 pub fn sorter_gui_layout() -> RoutingGuiLayout {
     let base = sorter_layout();
     RoutingGuiLayout {
@@ -54,7 +39,6 @@ pub fn sorter_gui_layout() -> RoutingGuiLayout {
     }
 }
 
-/// Retrieve the GUI layout for Retriever (`rustpower_2:retriever`).
 pub fn retriever_gui_layout() -> RoutingGuiLayout {
     let base = retriever_layout();
     RoutingGuiLayout {
@@ -79,7 +63,6 @@ mod tests {
         assert_eq!(l.slots[4], [80.0, 35.0]);
         assert_eq!(l.slots[8], [98.0, 53.0]);
 
-        // Color button click and wrap 0..=16
         assert_eq!(filter_click([120.0, 60.0], false), Some(BTN_COLOR_NEXT));
         assert_eq!(filter_click([120.0, 60.0], true), Some(BTN_COLOR_PREV));
         assert_eq!(filter_apply(0, BTN_COLOR_NEXT), 1);
@@ -97,7 +80,7 @@ mod tests {
         assert_eq!(l.slots[39], [152.0, 90.0]);
 
         let mut s = SorterSettings::default();
-        // Mode 0..=6
+
         s.apply(BTN_SORTER_MODE_NEXT);
         assert_eq!(s.mode, 1);
         s.apply(BTN_SORTER_MODE_PREV);
@@ -105,7 +88,6 @@ mod tests {
         s.apply(BTN_SORTER_MODE_PREV);
         assert_eq!(s.mode, 6);
 
-        // Columns 0..8 colors
         s.apply(BTN_COLUMN_NEXT + 4);
         assert_eq!(s.colors[4], 1);
         s.apply(BTN_COLUMN_PREV + 4);
@@ -123,7 +105,6 @@ mod tests {
         assert_eq!(l.slots[0], [62.0, 17.0]);
         assert_eq!(l.slots[8], [98.0, 53.0]);
 
-        // Clicks for color (x118..129) and mode (x45..58)
         assert_eq!(retriever_click([120.0, 60.0], false), Some(BTN_COLOR_NEXT));
         assert_eq!(retriever_click([50.0, 60.0], false), Some(BTN_MODE_NEXT));
 

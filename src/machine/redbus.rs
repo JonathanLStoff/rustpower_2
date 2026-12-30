@@ -1,25 +1,19 @@
-//! Redbus address lookup: port of `RedbusLib.getAddr` / `RedbusPathfinder`, plus the
-//! `WirePathfinder` search-block expansion it relies on.
-
 use crate::core::spatial::WorldCoord;
 use crate::wiring::rules::con_dir_mask;
 use std::collections::{HashSet, VecDeque};
 
-/// What the search needs to know about the tile at a position.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RedbusNode {
-    /// `IRedbusConnectable.rbGetAddr()`, if the tile is a Redbus device.
+
     pub device_addr: Option<i32>,
-    /// `IWiring` connection masks `(getConnectionMask, getExtConnectionMask)`, if a wire.
+
     pub wiring: Option<(u32, u32)>,
 }
 
-/// World lookup for the search.
 pub trait RedbusWorld {
     fn node(&self, wc: WorldCoord) -> RedbusNode;
 }
 
-/// Neighbours of `wc` selected by connection mask `cons` and corner mask `indcon`.
 pub fn search_blocks(wc: WorldCoord, cons: u32, indcon: u32) -> Vec<WorldCoord> {
     let mut out = Vec::new();
     for a in 0..6i32 {
@@ -37,8 +31,6 @@ pub fn search_blocks(wc: WorldCoord, cons: u32, indcon: u32) -> Vec<WorldCoord> 
     out
 }
 
-/// Breadth-first search through wiring from `pos` for the device at Redbus address `addr`.
-/// Returns the device's position.
 pub fn get_addr<W: RedbusWorld>(world: &W, pos: WorldCoord, addr: i32) -> Option<WorldCoord> {
     let mut seen: HashSet<WorldCoord> = HashSet::new();
     let mut queue: VecDeque<WorldCoord> = VecDeque::new();

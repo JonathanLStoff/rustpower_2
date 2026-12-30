@@ -1,20 +1,8 @@
-//! Microblock Sub-Part Model Tessellation & Bounding Boxes (`CoverRenderer` / `RenderCovers`).
-//!
-//! Handles all 29 microblock sub-parts:
-//! - Parts 0..6: 6 face plates (Down, Up, North, South, West, East).
-//! - Parts 6..14: 8 corner cubes.
-//! - Parts 14..26: 12 edge strips.
-//! - Parts 26..29: 3 centered structural columns / posts (Y, Z, X).
-//!
-//! Also handles 1/8th through 7/8th thickness slices and hollow face plate cutouts.
-
 use crate::core::spatial::Vector3;
 use crate::render::RenderContext;
 
-/// Total number of microblock sub-parts per multipart tile.
 pub const TOTAL_SUBPARTS: usize = 29;
 
-/// Axis-aligned bounding box defined by minimum [x1, y1, z1] and maximum [x2, y2, z2].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BoundingBox {
     pub min: Vector3,
@@ -29,12 +17,10 @@ impl BoundingBox {
         }
     }
 
-    /// Check if ray from `origin` with `dir` intersects this box. Returns hit distance `t`.
     pub fn intersect_ray(&self, origin: Vector3, dir: Vector3) -> Option<f64> {
         let mut tmin = f64::NEG_INFINITY;
         let mut tmax = f64::INFINITY;
 
-        // X axis
         if dir.x.abs() > 1e-9 {
             let tx1 = (self.min.x - origin.x) / dir.x;
             let tx2 = (self.max.x - origin.x) / dir.x;
@@ -44,7 +30,6 @@ impl BoundingBox {
             return None;
         }
 
-        // Y axis
         if dir.y.abs() > 1e-9 {
             let ty1 = (self.min.y - origin.y) / dir.y;
             let ty2 = (self.max.y - origin.y) / dir.y;
@@ -54,7 +39,6 @@ impl BoundingBox {
             return None;
         }
 
-        // Z axis
         if dir.z.abs() > 1e-9 {
             let tz1 = (self.min.z - origin.z) / dir.z;
             let tz2 = (self.max.z - origin.z) / dir.z;
@@ -72,19 +56,17 @@ impl BoundingBox {
     }
 }
 
-/// Compute the base bounding box for subpart `part` (0..29) with thickness `th` (0.0..1.0).
 pub fn subpart_box(part: usize, th: f64) -> BoundingBox {
     let th = th.clamp(0.0, 1.0);
     match part {
-        // Faces (0..6)
-        0 => BoundingBox::new(0.0, 0.0, 0.0, 1.0, th, 1.0), // Down (Y-)
-        1 => BoundingBox::new(0.0, 1.0 - th, 0.0, 1.0, 1.0, 1.0), // Up (Y+)
-        2 => BoundingBox::new(0.0, 0.0, 0.0, 1.0, 1.0, th), // North (Z-)
-        3 => BoundingBox::new(0.0, 0.0, 1.0 - th, 1.0, 1.0, 1.0), // South (Z+)
-        4 => BoundingBox::new(0.0, 0.0, 0.0, th, 1.0, 1.0), // West (X-)
-        5 => BoundingBox::new(1.0 - th, 0.0, 0.0, 1.0, 1.0, 1.0), // East (X+)
 
-        // Corners (6..14)
+        0 => BoundingBox::new(0.0, 0.0, 0.0, 1.0, th, 1.0),
+        1 => BoundingBox::new(0.0, 1.0 - th, 0.0, 1.0, 1.0, 1.0),
+        2 => BoundingBox::new(0.0, 0.0, 0.0, 1.0, 1.0, th),
+        3 => BoundingBox::new(0.0, 0.0, 1.0 - th, 1.0, 1.0, 1.0),
+        4 => BoundingBox::new(0.0, 0.0, 0.0, th, 1.0, 1.0),
+        5 => BoundingBox::new(1.0 - th, 0.0, 0.0, 1.0, 1.0, 1.0),
+
         6 => BoundingBox::new(0.0, 0.0, 0.0, th, th, th),
         7 => BoundingBox::new(0.0, 0.0, 1.0 - th, th, th, 1.0),
         8 => BoundingBox::new(1.0 - th, 0.0, 0.0, 1.0, th, th),
@@ -94,7 +76,6 @@ pub fn subpart_box(part: usize, th: f64) -> BoundingBox {
         12 => BoundingBox::new(1.0 - th, 1.0 - th, 0.0, 1.0, 1.0, th),
         13 => BoundingBox::new(1.0 - th, 1.0 - th, 1.0 - th, 1.0, 1.0, 1.0),
 
-        // Strips (14..26)
         14 => BoundingBox::new(0.0, 0.0, 0.0, 1.0, th, th),
         15 => BoundingBox::new(0.0, 0.0, 1.0 - th, 1.0, th, 1.0),
         16 => BoundingBox::new(0.0, 0.0, 0.0, th, th, 1.0),
@@ -108,7 +89,6 @@ pub fn subpart_box(part: usize, th: f64) -> BoundingBox {
         24 => BoundingBox::new(0.0, 1.0 - th, 0.0, th, 1.0, 1.0),
         25 => BoundingBox::new(1.0 - th, 1.0 - th, 0.0, 1.0, 1.0, 1.0),
 
-        // Centered posts / columns (26..29)
         26 => BoundingBox::new(0.5 - th, 0.0, 0.5 - th, 0.5 + th, 1.0, 0.5 + th),
         27 => BoundingBox::new(0.5 - th, 0.5 - th, 0.0, 0.5 + th, 0.5 + th, 1.0),
         28 => BoundingBox::new(0.0, 0.5 - th, 0.5 - th, 1.0, 0.5 + th, 0.5 + th),
@@ -117,11 +97,10 @@ pub fn subpart_box(part: usize, th: f64) -> BoundingBox {
     }
 }
 
-/// Compute the 4 sub-boxes of a hollow face plate (leaving a 0.25..0.75 centered aperture).
 pub fn hollow_face_boxes(part: usize, th: f64) -> [BoundingBox; 4] {
     let th = th.clamp(0.0, 1.0);
     match part {
-        // Y- or Y+
+
         0 | 1 => {
             let (y1, y2) = if part == 0 {
                 (0.0, th)
@@ -135,7 +114,7 @@ pub fn hollow_face_boxes(part: usize, th: f64) -> [BoundingBox; 4] {
                 BoundingBox::new(0.25, y1, 0.75, 0.75, y2, 1.0),
             ]
         }
-        // Z- or Z+
+
         2 | 3 => {
             let (z1, z2) = if part == 2 {
                 (0.0, th)
@@ -149,7 +128,7 @@ pub fn hollow_face_boxes(part: usize, th: f64) -> [BoundingBox; 4] {
                 BoundingBox::new(0.25, 0.75, z1, 0.75, 1.0, z2),
             ]
         }
-        // X- or X+
+
         _ => {
             let (x1, x2) = if part == 4 {
                 (0.0, th)
@@ -166,11 +145,10 @@ pub fn hollow_face_boxes(part: usize, th: f64) -> [BoundingBox; 4] {
     }
 }
 
-/// Renderer constructing geometries for solid and hollow microblock covers.
 pub struct CoverRenderer;
 
 impl CoverRenderer {
-    /// Tessellate a subpart into `RenderContext`.
+
     pub fn render_part(
         context: &mut RenderContext,
         part: usize,
@@ -200,7 +178,7 @@ mod tests {
 
     #[test]
     fn test_all_29_subparts_bounds() {
-        let th = 0.125; // 1/8th cover thickness
+        let th = 0.125;
         for part in 0..TOTAL_SUBPARTS {
             let b = subpart_box(part, th);
             assert!(b.min.x <= b.max.x);
@@ -218,7 +196,7 @@ mod tests {
         for face in 0..6 {
             let boxes = hollow_face_boxes(face, th);
             assert_eq!(boxes.len(), 4);
-            // Verify center (0.5, 0.5) inside the face is NOT contained in any of the 4 boxes
+
             let center_hit = match face {
                 0 | 1 => boxes
                     .iter()

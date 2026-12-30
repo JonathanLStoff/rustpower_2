@@ -1,16 +1,6 @@
-//! Red alloy and bundled wire network: the signal-propagation search of
-//! `com.eloraam.redpower.core.RedPowerLib` (`updateCurrent`, `updateBlockCurrentStrength`,
-//! `getMaxCurrentStrength`, `getIndCur`, `addSearchBlocks`, `addIndBl`, `addUpdateBlock`).
-//!
-//! Signal strength is 0..=255; a wire reads the strongest neighbouring strength and holds one
-//! less (`cs = max(0, mx - 1)`), a source holds 255. Channel 0 is bare red alloy; channels
-//! 1..=16 are the 16 dye colours (insulated wire and the 16 bits of a bundled cable).
-//! The world is a pure map of tiles so the search runs without the engine.
-
 use crate::core::spatial::WorldCoord;
 use std::collections::{HashMap, HashSet, VecDeque};
 
-/// `RedPowerLib.getConDirMask(dir)`: connection-mask bits that face direction `dir` (0..=5).
 pub const CON_DIR_MASKS: [u32; 6] = [
     17_895_680,
     35_791_360,
@@ -20,40 +10,36 @@ pub const CON_DIR_MASKS: [u32; 6] = [
     536_905_864,
 ];
 
-/// Connection mask of every wire connection (`conm` of `TileRedwire`).
 pub const CONM_REDWIRE: u32 = 1_073_741_823;
-/// Connection mask of an insulated wire (`TileInsulatedWire`).
+
 pub const CONM_INSULATED: u32 = 16_777_215;
 
-/// Number of channels: 0 = red alloy, 1..=16 = colours.
 pub const CHANNELS: usize = 17;
 
-/// What a wire tile carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WireKind {
-    /// Bare red alloy wire: channel 0.
+
     Red,
-    /// Insulated wire of dye colour 0..=15: channel 0 and channel `colour + 1`.
+
     Insulated(u8),
-    /// Bundled cable: channels 1..=16.
+
     Cable,
 }
 
-/// One wire tile.
 #[derive(Debug, Clone)]
 pub struct WireNode {
     pub kind: WireKind,
-    /// `getConnectionMask()`: direct connections.
+
     pub connection_mask: u32,
-    /// `getExtConnectionMask()`: around-the-corner connections, bit `a * 4 + b`.
+
     pub ext_mask: u32,
-    /// `getConnectableMask()`: faces from which this tile can be read.
+
     pub connectable_mask: u32,
-    /// Where the wire sits (`ConaMask`): faces and edges it occupies, before any neighbour.
+
     pub base_mask: u32,
-    /// Held strength per channel (`PowerState`).
+
     pub state: [i32; CHANNELS],
-    /// `scanPoweringStrength` stand-in: strength pushed into this wire by adjacent sources.
+
     pub powering: [i32; CHANNELS],
 }
 
@@ -70,8 +56,6 @@ impl WireNode {
         }
     }
 
-    /// A wire occupying `base_mask` whose connections are computed from its neighbours by
-    /// [`WireWorld::refresh_connections`].
     pub fn placed(kind: WireKind, base_mask: u32) -> Self {
         let mut n = Self::new(kind, 0, 0);
         n.connectable_mask = base_mask;
@@ -79,7 +63,6 @@ impl WireNode {
         n
     }
 
-    /// `getConnectClass`: 1 red alloy, `2 + colour` insulated, 18 bundled cable.
     pub fn connect_class(&self) -> i32 {
         match self.kind {
             WireKind::Red => 1,
@@ -95,7 +78,6 @@ impl WireNode {
         }
     }
 
-    /// Channel mask the tile updates (`chm`) for one update call; cables use one call per channel.
     fn channel_masks(&self) -> Vec<u32> {
         match self.kind {
             WireKind::Red => vec![1],
@@ -104,7 +86,6 @@ impl WireNode {
         }
     }
 
-    /// `getCurrentStrength(cons, ch)`: -1 when the face or channel is not served.
     pub fn current_strength(&self, cons: u32, ch: usize) -> i32 {
         let served = match self.kind {
             WireKind::Red => ch == 0,
@@ -117,7 +98,6 @@ impl WireNode {
         self.state[ch]
     }
 
-    /// `scanPoweringStrength(cons, ch)`; cables take no external power.
     fn scan_powering(&self, ch: usize) -> i32 {
         match self.kind {
             WireKind::Cable => 0,
@@ -133,25 +113,22 @@ impl WireNode {
     }
 }
 
-/// Any tile the search can see.
 #[derive(Debug, Clone)]
 pub enum Tile {
     Wire(WireNode),
-    /// Non-wire connectable (gate, lever...): per-channel mask of faces that output power.
+
     Source {
         powering_mask: [u32; CHANNELS],
     },
-    /// Vanilla redstone dust with level 0..=15.
+
     Dust(i32),
 }
 
-/// Pure wire world plus the search state of `RedPowerLib`.
 #[derive(Debug, Default, Clone)]
 pub struct WireWorld {
     pub tiles: HashMap<WorldCoord, Tile>,
 }
 
-/// Highest channel bit of a `chm` mask is at most bit 16.
 fn channels_of(mut chm: u32) -> impl Iterator<Item = usize> {
     std::iter::from_fn(move || {
         if chm == 0 {
@@ -164,8 +141,6 @@ fn channels_of(mut chm: u32) -> impl Iterator<Item = usize> {
     })
 }
 
-/// `addIndBl` / first half of `getIndCur`: the block reached by an around-the-corner link and
-/// the intermediate direction. Returns `(pos after first step, d3)`.
 fn ind_first(p: WorldCoord, d1: i32, d2: i32) -> (WorldCoord, i32) {
     let (mut x, mut y, mut z) = (p.x, p.y, p.z);
     let d3 = match d1 {
@@ -220,7 +195,6 @@ impl WireWorld {
         self.tiles.insert(pos, tile);
     }
 
-    /// Held strength of a wire at `pos` on `ch` (0 when there is none).
     pub fn strength(&self, pos: WorldCoord, ch: usize) -> i32 {
         match self.tiles.get(&pos) {
             Some(Tile::Wire(w)) => w.state[ch],
@@ -228,7 +202,6 @@ impl WireWorld {
         }
     }
 
-    /// Output of an HSB-bundled cable as a 16-bit mask: bit n set when colour n carries signal.
     pub fn bundled_mask(&self, pos: WorldCoord) -> u16 {
         (0..16).fold(0u16, |m, c| {
             if self.strength(pos, c + 1) > 0 {
@@ -239,7 +212,6 @@ impl WireWorld {
         })
     }
 
-    /// `getTileCurrentStrength`.
     fn tile_strength(&self, p: WorldCoord, cons: u32, ch: usize) -> i32 {
         match self.tiles.get(&p) {
             None => -1,
@@ -255,7 +227,6 @@ impl WireWorld {
         }
     }
 
-    /// `getTileOrRedstoneCurrentStrength`.
     fn tile_or_dust_strength(&self, p: WorldCoord, cons: u32, ch: usize) -> i32 {
         if let Some(Tile::Dust(level)) = self.tiles.get(&p) {
             return if *level > 0 { *level } else { -1 };
@@ -263,7 +234,6 @@ impl WireWorld {
         self.tile_strength(p, cons, ch)
     }
 
-    /// `getIndCur`: strength across a corner link `(d1, d2)`.
     fn ind_current(&self, p: WorldCoord, d1: i32, d2: i32, ch: usize) -> i32 {
         let (q, d3) = ind_first(p, d1, d2);
         let (r, d4) = match d3 {
@@ -278,11 +248,10 @@ impl WireWorld {
         self.tile_strength(r, cons, ch)
     }
 
-    /// `getMaxCurrentStrength`.
     fn max_current(&self, p: WorldCoord, cons: u32, indcon: u32, ch: usize) -> i32 {
         let mut mcs = -1;
         let ocon = (cons << 1 & 715_827_882) | (cons >> 1 & 357_913_941);
-        // Opposite-face masks per direction, as in the original.
+
         let opposite = [
             35_791_360u32,
             17_895_680,
@@ -307,7 +276,6 @@ impl WireWorld {
         mcs
     }
 
-    /// Neighbours queued by `addSearchBlocks` (direct sides first, then corner links).
     fn search_blocks(p: WorldCoord, cons: u32, indcon: u32) -> Vec<WorldCoord> {
         let mut out = Vec::new();
         for (d, &mask) in CON_DIR_MASKS.iter().enumerate() {
@@ -326,8 +294,6 @@ impl WireWorld {
         out
     }
 
-    /// `updateBlockCurrentStrength`: new strength for one channel group of the wire at `p`.
-    /// Appends queued neighbours to `search` and manhattan-3 notifications to `updates`.
     fn update_block(
         &self,
         p: WorldCoord,
@@ -367,16 +333,13 @@ impl WireWorld {
         }
     }
 
-    /// `updateCurrent`: relax the network starting from `start` until stable. Returns the
-    /// blocks to notify (the diamond of radius 3 around every changed red-alloy wire plus every
-    /// searched neighbour), sorted.
     pub fn update_current(&mut self, start: WorldCoord) -> Vec<WorldCoord> {
         let mut queue: VecDeque<WorldCoord> = VecDeque::new();
         let mut queued: HashSet<WorldCoord> = HashSet::new();
         let mut updates: HashSet<WorldCoord> = HashSet::new();
         queue.push_back(start);
         queued.insert(start);
-        // Guard against pathological oscillation (loops with a source of unequal height).
+
         let mut budget = 1_000_000usize;
         while let Some(p) = queue.pop_front() {
             queued.remove(&p);
@@ -392,7 +355,7 @@ impl WireWorld {
             let mut new_state = node.state;
             for chm in node.channel_masks() {
                 let cs = self.update_block(p, &node, chm, &mut search, &mut updates);
-                // Single-channel groups write their channel; insulated wires hold one value.
+
                 match node.kind {
                     WireKind::Red => new_state[0] = cs,
                     WireKind::Insulated(c) => {
@@ -418,7 +381,6 @@ impl WireWorld {
     }
 }
 
-/// `addUpdateBlock`: every block within manhattan distance 3.
 fn add_update_block(p: WorldCoord, out: &mut HashSet<WorldCoord>) {
     for a in -3i32..=3 {
         for b in -3i32..=3 {
@@ -435,7 +397,6 @@ fn add_update_block(p: WorldCoord, out: &mut HashSet<WorldCoord>) {
 mod tests {
     use super::*;
 
-    /// Bit of `CON_DIR_MASKS[dir]` that a straight wire uses: the lowest set bit.
     fn straight(dir: usize) -> u32 {
         CON_DIR_MASKS[dir] & CON_DIR_MASKS[dir].wrapping_neg()
     }
@@ -496,8 +457,7 @@ mod tests {
     #[test]
     fn cable_carries_channels_independently() {
         let mut w = line(WireKind::Cable, 3);
-        // Drive colour 2 (channel 3) at the first cable only; the cable scan returns 0,
-        // so feed it through a source tile next to it.
+
         let mut pm = [0u32; CHANNELS];
         pm[3] = CON_DIR_MASKS[5];
         w.set(WorldCoord::new(0, 0, 0), Tile::Source { powering_mask: pm });

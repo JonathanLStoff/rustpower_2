@@ -1,38 +1,31 @@
-//! Frame solver: port of `FrameLib.FrameSolver`.
-//!
-//! Pure logic over a [`FrameWorld`] view; the engine layer supplies the world.
-
 use crate::core::spatial::WorldCoord;
 use std::collections::{HashSet, VecDeque};
 
-/// Default `settings.machine.frame.linksize`.
 pub const DEFAULT_FRAME_LINK_SIZE: usize = 1000;
 
-/// What `IFrameLink` says about a tile.
 #[derive(Debug, Clone, Default)]
 pub struct FrameLink {
     pub moving: bool,
-    /// Bit `i` set: the frame links out through side `i`.
+
     pub connect_out: u8,
-    /// Bit `i` set: the frame accepts a link through side `i`.
+
     pub connect_in: u8,
-    /// Motor that owns this frame (`getFrameLinkset`), if any.
+
     pub linkset: Option<WorldCoord>,
 }
 
-/// Read-only world view the solver needs.
 pub trait FrameWorld {
-    /// World height (`getHeight`).
+
     fn height(&self) -> i32;
-    /// Block id at `wc`; 0 is air.
+
     fn block_id(&self, wc: WorldCoord) -> u32;
-    /// The chunk holding `wc` is loaded.
+
     fn is_loaded(&self, wc: WorldCoord) -> bool;
-    /// `getBlockHardness`.
+
     fn hardness(&self, wc: WorldCoord) -> f32;
-    /// Block at `wc` can be replaced by a moved block (`canPlaceBlockAt` with replace).
+
     fn can_replace(&self, wc: WorldCoord) -> bool;
-    /// `IFrameLink` tile at `wc`.
+
     fn frame_link(&self, wc: WorldCoord) -> Option<FrameLink>;
 }
 
@@ -49,7 +42,7 @@ pub struct FrameSolver<'a, W: FrameWorld> {
 }
 
 impl<'a, W: FrameWorld> FrameSolver<'a, W> {
-    /// `wc` is the first frame, `motorpos` the motor; `movedir < 0` means a scan for dropping.
+
     pub fn new(world: &'a W, wc: WorldCoord, motorpos: WorldCoord, movedir: i32) -> Self {
         let mut scanmap = HashSet::new();
         scanmap.insert(motorpos);
@@ -69,7 +62,6 @@ impl<'a, W: FrameWorld> FrameSolver<'a, W> {
         }
     }
 
-    /// One BFS step; returns whether a block was added to the frame set.
     fn step(&mut self) -> bool {
         let Some(wc) = self.scanpos.pop_front() else {
             return false;
@@ -127,7 +119,6 @@ impl<'a, W: FrameWorld> FrameSolver<'a, W> {
         self.valid
     }
 
-    /// Like [`solve`](Self::solve) but gives up (false) after `limit` blocks.
     pub fn solve_limit(&mut self, mut limit: i64) -> bool {
         while self.valid && !self.scanpos.is_empty() {
             if self.step() {
@@ -140,7 +131,6 @@ impl<'a, W: FrameWorld> FrameSolver<'a, W> {
         self.valid
     }
 
-    /// Add the destination cells of every frame block; blocks in the way must be replaceable.
     pub fn add_moved(&mut self) -> bool {
         let snapshot = self.frameset.clone();
         for wc in snapshot {
@@ -179,12 +169,10 @@ impl<'a, W: FrameWorld> FrameSolver<'a, W> {
     }
 }
 
-/// Ticks a frame move takes (`MovePos` 0..16).
 pub const MOVE_TICKS: i32 = 16;
-/// Voltage at which the motor counts as charged.
+
 pub const MOTOR_MIN_VOLTS: f64 = 60.0;
 
-/// Direction (0..5) the motor pushes the frame, from its rotation (`TileMotor.getDriveSide`).
 pub fn drive_side(rotation: i32) -> i32 {
     let n: i32 = match rotation >> 2 {
         0 => 13604,
@@ -197,20 +185,18 @@ pub fn drive_side(rotation: i32) -> i32 {
     (n >> ((rotation & 3) << 2)) & 7
 }
 
-/// What a motor tick asks the engine layer to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MotorEvent {
     None,
-    /// `MovePos` reached 16: run `dropFrame(true)` (re-place the moved blocks one step on).
+
     Drop,
 }
 
-/// Frame motor state machine (`TileMotor`); the engine layer does the world edits.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MotorState {
     pub rotation: i32,
     pub move_dir: i32,
-    /// -1 idle, 0..=16 moving.
+
     pub move_pos: i32,
     pub powered: bool,
     pub active: bool,
@@ -231,22 +217,18 @@ impl MotorState {
         }
     }
 
-    /// Side of the motor the first frame sits on (`Rotation >> 2 ^ 1`).
     pub fn frame_side(&self) -> i32 {
         (self.rotation >> 2) ^ 1
     }
 
-    /// Power drawn per tick while moving: `100 + 10 * LinkSize`.
     pub fn power_cost(&self) -> f64 {
         100.0 + 10.0 * f64::from(self.link_size)
     }
 
-    /// Move progress for rendering (`getMoveScaled`).
     pub fn move_scaled(&self) -> f32 {
         (self.move_pos.max(0) as f32) / MOVE_TICKS as f32
     }
 
-    /// Server tick (`TileMotor.g`) after the conductor has been iterated by the grid.
     pub fn tick(
         &mut self,
         cond: &mut crate::wiring::blutricity::BlueConductor,
@@ -276,8 +258,6 @@ impl MotorState {
         ev
     }
 
-    /// Neighbour/redstone change (`onBlockNeighborChange`); returns true when a frame pick
-    /// should be attempted.
     pub fn on_neighbor_change(&mut self, redstone: bool) -> bool {
         if redstone {
             if self.charged && !self.powered && self.move_pos < 0 {
@@ -290,7 +270,6 @@ impl MotorState {
         false
     }
 
-    /// Solve the frame for a pick; on success starts the move.
     pub fn pick<W: FrameWorld>(
         &mut self,
         world: &W,
@@ -405,7 +384,7 @@ mod tests {
         for x in 1..=2 {
             w.put(x, 64, 0, 1.0, all());
         }
-        // rotation 0: frame side = 1 (up); put frames above instead
+
         let mut w2 = W::default();
         for y in 65..=66 {
             w2.put(0, y, 0, 1.0, all());

@@ -1,9 +1,3 @@
-//! The logic gates (`TileLogicSimple`, `TileLogicPointer`, `TileLogicStorage`, `TileLogicArray`).
-//!
-//! A gate has four sides, named from its output: [`FRONT`], and then [`LEFT`], [`BACK`] and
-//! [`RIGHT`] as seen from above looking to the front. Inputs and outputs are masks of them; many
-//! gates put out on more than the front. A gate answers two ticks after an input changes.
-
 use crate::tubes::joins;
 use crate::{Direction, LogicGateKind};
 use serde::{Deserialize, Serialize};
@@ -14,12 +8,10 @@ pub const BACK: u8 = 2;
 pub const LEFT: u8 = 4;
 pub const FRONT: u8 = 8;
 
-/// The repeater's delays, one step for each click.
 const DELAYS: [i64; 9] = [2, 4, 6, 8, 16, 32, 64, 128, 256];
-/// The shortest interval the timer screen sets.
+
 const MIN_INTERVAL: i64 = 2;
 
-/// Which side of a gate whose back faces `back` the direction `d` is; 0 for up and down.
 pub fn side(back: Direction, d: Direction) -> u8 {
     fn quarter(d: Direction) -> Option<u8> {
         Some(match d {
@@ -31,14 +23,12 @@ pub fn side(back: Direction, d: Direction) -> u8 {
         })
     }
     match (quarter(back), quarter(d)) {
-        // Clockwise from the back: back, left, front, right.
+
         (Some(b), Some(q)) => [BACK, LEFT, FRONT, RIGHT][usize::from((q + 4 - b) % 4)],
         _ => 0,
     }
 }
 
-/// The sides a gate block gives a signal on: the front while `powered`, and those its `look` names
-/// first (an array cell's `sides`). An array cell's `powered` is the run from its back to its front.
 pub fn outputs(kind: LogicGateKind, powered: bool, sides: Option<&str>) -> u8 {
     let through = if is_cell(kind) { BACK } else { 0 };
     let front = if powered { FRONT | through } else { 0 };
@@ -46,7 +36,6 @@ pub fn outputs(kind: LogicGateKind, powered: bool, sides: Option<&str>) -> u8 {
     front | named.unwrap_or(0)
 }
 
-/// Array cells are crossed by two wire runs: back to front, and left to right.
 pub fn is_cell(kind: LogicGateKind) -> bool {
     matches!(kind, NullCell | InvertCell | NonInvertCell)
 }
@@ -82,7 +71,6 @@ pub fn kind(id: &str) -> Option<LogicGateKind> {
     })
 }
 
-/// Red alloy, insulated and jacketed wire, and the redstone tube.
 pub fn is_wire(id: &str) -> bool {
     matches!(
         id,
@@ -95,18 +83,16 @@ pub fn is_wire(id: &str) -> bool {
     )
 }
 
-/// What a run of wire is made of, as the original's connection classes have it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wire {
-    /// Red alloy and jacketed wire, and the redstone tube.
+
     Bare,
-    /// Insulated wire of one colour.
+
     Insulated(u8),
-    /// Bundled cable, plain or of one colour: a line for each colour of insulated wire.
+
     Cable(Option<u8>),
 }
 
-/// The sixteen colours, in the order of the original's damage values.
 pub const COLORS: [&str; 16] = [
     "white",
     "orange",
@@ -127,7 +113,7 @@ pub const COLORS: [&str; 16] = [
 ];
 
 impl Wire {
-    /// `color` is the block's own, asked for only where it matters.
+
     pub fn of(id: &str, color: impl FnOnce() -> Option<String>) -> Option<Self> {
         let number = |name: Option<String>| {
             let at = COLORS.iter().position(|c| name.as_deref() == Some(*c))?;
@@ -141,7 +127,6 @@ impl Wire {
         }
     }
 
-    /// Whether the two touch at all.
     pub fn joins(self, other: Self) -> bool {
         match (self, other) {
             (Self::Insulated(a), Self::Insulated(b))
@@ -151,8 +136,6 @@ impl Wire {
         }
     }
 
-    /// The line of `next` that a signal in this wire goes on in; `line` is the one it is in here,
-    /// for a cable. `None` where it does not pass, `Some(None)` into a wire that has no lines.
     pub fn passes(self, line: Option<u8>, next: Self) -> Option<Option<u8>> {
         if !self.joins(next) {
             return None;
@@ -166,8 +149,6 @@ impl Wire {
     }
 }
 
-/// Whether one of our blocks, in the state `prop` reads, puts a signal out of its side `face`.
-/// None if it never does.
 pub fn our_signal(
     id: &str,
     prop: impl Fn(&str) -> Option<String>,
@@ -194,8 +175,6 @@ pub fn our_signal(
     }
 }
 
-/// [`our_signal`] for any block, for an engine that does not tell. Doors, rails and the like are
-/// `powered` too, but only take a signal.
 pub fn gives_signal(id: &str, prop: impl Fn(&str) -> Option<String>, face: Direction) -> bool {
     if id.starts_with("rustpower_2:") {
         return our_signal(id, prop, face).unwrap_or(false);
@@ -205,7 +184,7 @@ pub fn gives_signal(id: &str, prop: impl Fn(&str) -> Option<String>, face: Direc
     match id.strip_prefix("minecraft:") {
         Some("redstone_block") => true,
         Some("redstone_torch" | "redstone_wall_torch") => on("lit"),
-        // Out of the side opposite the one they face.
+
         Some("repeater" | "comparator" | "observer") => {
             let faces = prop("facing").and_then(|f| named(&f));
             on("powered") && faces.is_some_and(|f| f.opposite() == face)
@@ -231,8 +210,6 @@ fn named(name: &str) -> Option<Direction> {
         .find(|&d| joins::named(d) == name)
 }
 
-/// How much of the sky's light the time of day and the weather take away
-/// (`World.calculateSkylightSubtracted`); `rain` and `thunder` are 0 to 1.
 pub fn sky_darken(day_time: i64, rain: f32, thunder: f32) -> u8 {
     let day = day_time.rem_euclid(24000) as f32 / 24000.0 - 0.25;
     let day = if day < 0.0 { day + 1.0 } else { day };
@@ -243,35 +220,30 @@ pub fn sky_darken(day_time: i64, rain: f32, thunder: f32) -> u8 {
     ((1.0 - bright) * 11.0) as u8
 }
 
-/// The original's daytime (`World.isDaytime`): dusk and a thunderstorm end it, rain alone does not.
 pub fn is_daytime(day_time: i64, rain: f32, thunder: f32) -> bool {
     sky_darken(day_time, rain, thunder) < 4
 }
 
-/// The bus transceiver (`LogicAdvXcvr`): two bundled cables, one behind and one in front, whose
-/// sixteen lines it passes on while redstone at its sides lets it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Transceiver {
-    /// The lines it puts on the cable in front, taken from the one behind.
+
     pub front: u16,
-    /// The lines it puts on the cable behind, taken from the one in front.
+
     pub back: u16,
-    /// Ticks a change has been waiting.
+
     pub wait: u8,
 }
 
 impl Transceiver {
     const DELAY: u8 = 2;
 
-    /// One tick: what other blocks put on the two cables, the redstone at its sides (`RIGHT` and
-    /// `LEFT` of `power`), and whether a screwdriver has swapped what the sides open.
     pub fn step(&mut self, behind: u16, ahead: u16, power: u8, swapped: bool) {
         let (mut front, mut back) = (RIGHT, LEFT);
         if swapped {
             std::mem::swap(&mut front, &mut back);
         }
         let open = |side: u8, lines: u16| if power & side != 0 { lines } else { 0 };
-        // It hears itself on both cables: open both ways, it holds a line until one side closes.
+
         let next = (
             open(front, behind | self.back),
             open(back, ahead | self.front),
@@ -287,7 +259,6 @@ impl Transceiver {
         }
     }
 
-    /// What it puts on the cable at its side `side`.
     pub fn lines(&self, side: u8) -> u16 {
         match side {
             FRONT => self.front,
@@ -296,8 +267,6 @@ impl Transceiver {
         }
     }
 
-    /// The lit lamps on its two chips, four lines to a square of two pixels: the square's corner
-    /// (along the front, to the right) in pixels and its lines.
     pub fn lamps(&self, swapped: bool) -> Vec<([u8; 2], u8)> {
         let (left, right) = if swapped {
             (self.front, self.back)
@@ -318,8 +287,6 @@ impl Transceiver {
     }
 }
 
-/// The ends of an array cell's high wire that stand on a post, 1 to the left and 2 to the right:
-/// those where no cell beside it, lying the same way, carries the wire on.
 pub fn posts(back: Direction, beside: impl Fn(Direction) -> Option<Direction>) -> u8 {
     let mut posts = 0;
     for d in Direction::ALL {
@@ -336,7 +303,6 @@ pub fn posts(back: Direction, beside: impl Fn(Direction) -> Option<Direction>) -
     posts
 }
 
-/// What the gate's screen has set.
 #[derive(Debug, Clone, Copy)]
 pub struct Settings {
     pub interval: i64,
@@ -356,10 +322,9 @@ impl Settings {
     }
 }
 
-/// What the world shows a gate on one tick.
 #[derive(Debug, Clone, Copy)]
 pub struct Seen {
-    /// The sides a signal comes in on.
+
     pub power: u8,
     pub now: i64,
     pub light: u8,
@@ -369,8 +334,7 @@ pub struct Seen {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Gate {
     pub kind: LogicGateKind,
-    /// The variant a sneaking screwdriver picks (`Deadmap`): inputs left out, sides swapped,
-    /// or the repeater's delay.
+
     pub dead: u8,
     pub(crate) powered: bool,
     pub(crate) disabled: bool,
@@ -396,7 +360,6 @@ impl Gate {
         }
     }
 
-    /// One tick: what a neighbour change, the scheduled tick and the update of the original do.
     pub fn step(&mut self, seen: &Seen, set: &Settings) {
         if self.due.is_some_and(|t| t <= seen.now) {
             self.due = None;
@@ -427,7 +390,6 @@ impl Gate {
         }
     }
 
-    /// The sides it puts a signal out on (`getPoweringMask`).
     pub fn out(&self, set: &Settings) -> u8 {
         let on = |mask: u8| if self.powered { mask } else { 0 };
         match self.kind {
@@ -461,14 +423,13 @@ impl Gate {
                 let empty = if self.count == 0 { BACK } else { 0 };
                 empty | if self.count == set.max { FRONT } else { 0 }
             }
-            // What an array cell's inverter puts on the run from left to right.
+
             InvertCell | NonInvertCell => on(RIGHT | LEFT),
             NullCell => 0,
             _ => on(FRONT),
         }
     }
 
-    /// Whether a tick that found the gate as `was` made it click (`playSound("random.click")`).
     pub fn clicked(&self, was: &Self) -> bool {
         match self.kind {
             RsLatch if self.dead > 1 => false,
@@ -486,7 +447,6 @@ impl Gate {
         }
     }
 
-    /// A click on the gate: a toggle latch flips, a repeater takes its next delay.
     pub fn click(&mut self) -> bool {
         match self.kind {
             ToggleLatch => self.powered = !self.powered,
@@ -496,7 +456,6 @@ impl Gate {
         true
     }
 
-    /// A sneaking screwdriver: the gate's next variant (`setPartRotation`, second).
     pub fn next_variant(&mut self) -> bool {
         let order: &[u8] = match self.kind {
             RsLatch => &[0, 1, 2, 3],
@@ -522,7 +481,6 @@ impl Gate {
         self.start + set.interval.max(MIN_INTERVAL) <= now
     }
 
-    /// An earlier tick already waiting stays.
     fn schedule(&mut self, ticks: i64, now: i64) {
         let at = now + ticks;
         self.due = Some(self.due.map_or(at, |due| due.min(at)));
@@ -705,7 +663,6 @@ impl Gate {
         }
     }
 
-    /// Whether a plain gate's inputs call for its output (`simpleWantsPower`).
     fn wants(&self) -> bool {
         let ps = self.power;
         match self.kind {
@@ -717,10 +674,10 @@ impl Gate {
             Xor => ps & 5 == 4 || ps & 5 == 1,
             Inverter | InvertCell => ps & BACK == 0,
             Buffer | NonInvertCell | BusTransceiver => ps & BACK != 0,
-            // The back picks between the sides.
+
             Multiplexer if self.dead == 0 => ps & 3 == 1 || ps & 6 == 6,
             Multiplexer => ps & 3 == 3 || ps & 6 == 4,
-            // The back lets the data through, and holds it when it falls.
+
             TransparentLatch if ps & BACK == 0 => self.powered,
             TransparentLatch if self.dead == 0 => ps & LEFT != 0,
             TransparentLatch => ps & RIGHT != 0,
@@ -773,7 +730,6 @@ impl Gate {
         }
     }
 
-    /// The latches whose sides are only inputs, and the back and front their outputs.
     fn latch2_next(&self) -> u8 {
         let ps = self.power & 5;
         if ps == 0 {
@@ -795,7 +751,7 @@ impl Gate {
 
     fn latch2_changed(&mut self, seen: &Seen) {
         self.power = (self.power & (BACK | FRONT)) | (seen.power & 5);
-        // Let go of, it keeps the output it has; only one that never had any draws lots.
+
         if self.latch2_next() != self.power || self.power == 0 {
             self.schedule(2, seen.now);
         }
@@ -865,7 +821,6 @@ mod tests {
             }
         }
 
-        /// Holds the inputs for `ticks` and gives the output of each.
         fn run(&mut self, power: u8, ticks: usize) -> Vec<u8> {
             let step = |_| {
                 let (now, light) = (self.now, self.light);
@@ -901,7 +856,7 @@ mod tests {
     #[test]
     fn sides_go_round_from_the_back() {
         use Direction::*;
-        // Its back to the west, it faces east: north is on its left.
+
         assert_eq!(
             [West, North, East, South].map(|d| side(West, d)),
             [BACK, LEFT, FRONT, RIGHT]
@@ -953,16 +908,16 @@ mod tests {
 
     #[test]
     fn plain_gates_follow_their_truth_tables() {
-        // Inputs count up through right (1), back (2) and left (4).
+
         assert_eq!(table(Nor, 0), [1, 0, 0, 0, 0, 0, 0, 0]);
         assert_eq!(table(Or, 0), [0, 1, 1, 1, 1, 1, 1, 1]);
         assert_eq!(table(Nand, 0), [1, 1, 1, 1, 1, 1, 1, 0]);
         assert_eq!(table(And, 0), [0, 0, 0, 0, 0, 0, 0, 1]);
         assert_eq!(table(Xnor, 0), [1, 0, 1, 0, 0, 1, 0, 1]);
         assert_eq!(table(Xor, 0), [0, 1, 0, 1, 1, 0, 1, 0]);
-        // With the back off it follows the right, with it on the left.
+
         assert_eq!(table(Multiplexer, 0), [0, 1, 0, 0, 0, 1, 1, 1]);
-        // An and gate without its back input.
+
         assert_eq!(table(And, BACK), [0, 0, 0, 0, 0, 1, 0, 1]);
     }
 
@@ -982,7 +937,7 @@ mod tests {
         let mut b = Bench::new(Repeater);
         assert!(b.gate.click() && b.gate.click());
         assert_eq!(b.run(BACK, 8), [0, 0, 0, 0, 0, 0, 8, 8]);
-        // A short pulse is stretched, not lost.
+
         let mut b = Bench::new(Repeater);
         b.gate.dead = 3;
         b.run(BACK, 1);
@@ -997,10 +952,10 @@ mod tests {
         assert_eq!(b.settle(0), LEFT | FRONT);
         assert_eq!(b.settle(RIGHT), RIGHT | BACK);
         assert_eq!(b.settle(0), RIGHT | BACK);
-        // Both at once: nothing until one lets go.
+
         assert_eq!(b.settle(RIGHT | LEFT), 0);
         assert_eq!(b.run(LEFT, 10)[9], LEFT | FRONT);
-        // Its third form puts out only at the back and front.
+
         b.gate.next_variant();
         b.gate.next_variant();
         assert_eq!(b.settle(RIGHT), BACK);
@@ -1047,7 +1002,7 @@ mod tests {
             .collect();
         assert!(rises.windows(2).all(|w| w[1] - w[0] == 40), "{rises:?}");
         assert!(out.contains(&(RIGHT | LEFT | FRONT)));
-        // Any input stops it.
+
         b.run(LEFT, 5);
         assert!(b.run(LEFT, 100).iter().all(|&o| o == 0));
     }
@@ -1066,7 +1021,7 @@ mod tests {
         let mut b = Bench::new(StateCell);
         assert_eq!(b.settle(0), 0);
         assert_eq!(b.settle(BACK), LEFT);
-        // Held, it waits.
+
         assert!(b.run(BACK, 100).iter().all(|&o| o == LEFT));
         let out = b.run(0, 60);
         assert_eq!(out.iter().filter(|&&o| o == FRONT).count(), 2);
@@ -1100,7 +1055,7 @@ mod tests {
         assert_eq!(run(&mut t, 5, 8, LEFT, false), (0, 8));
         assert_eq!(run(&mut t, 5, 8, RIGHT, true), (0, 8));
         assert_eq!((t.lines(FRONT), t.lines(BACK), t.lines(LEFT)), (0, 8, 0));
-        // Open both ways it keeps what it heard; closing one side lets go.
+
         run(&mut t, 5, 0, LEFT | RIGHT, false);
         assert_eq!(run(&mut t, 0, 0, LEFT | RIGHT, false).0 & 5, 5);
         assert_eq!(run(&mut t, 0, 0, LEFT, false), (0, 0));
@@ -1116,7 +1071,7 @@ mod tests {
         b.gate.next_variant();
         b.gate.next_variant();
         assert_eq!(b.run(0, 20)[19], 0);
-        // The roll here is 0b101: left and front.
+
         assert_eq!(Bench::new(Randomizer).settle(BACK), LEFT | FRONT);
         assert_eq!(Bench::new(Randomizer).settle(LEFT), 0);
     }
@@ -1199,12 +1154,12 @@ mod tests {
         let (green, pink) = (wire("wire_bundled", "green"), wire("wire_bundled", "pink"));
         assert_eq!(blue, Wire::Insulated(11));
         assert_eq!(plain, wire("cable_jacketed", ""));
-        // Red alloy takes every colour, one colour not another, and no bare wire a cable.
+
         assert!(red.joins(white) && blue.joins(red) && blue.joins(blue));
         assert!(!white.joins(blue) && !red.joins(plain) && !plain.joins(red));
-        // Plain cable takes every cable.
+
         assert!(plain.joins(green) && green.joins(plain) && !green.joins(pink));
-        // A colour goes in its own line and comes out in its own wire only.
+
         assert_eq!(blue.passes(None, green), Some(Some(11)));
         assert_eq!(green.passes(Some(11), plain), Some(Some(11)));
         assert_eq!(plain.passes(Some(11), blue), Some(None));
@@ -1246,7 +1201,7 @@ mod tests {
         let up = |now: i64| if now % 20 < 10 { RIGHT } else { 0 };
         assert!(heard(Counter, &up) >= 4);
         assert_eq!(heard(And, &pulses), 0);
-        // Over to one side, once.
+
         assert!(heard(RsLatch, &|_| LEFT) + heard(RsLatch, &|_| RIGHT) >= 1);
         assert!(heard(RsLatch, &|_| LEFT) <= 1);
     }
@@ -1267,7 +1222,7 @@ mod tests {
     fn posts_stand_where_the_high_wire_ends() {
         use Direction::*;
         assert_eq!(posts(North, |_| None), 3);
-        // A gate facing south has the east on its left.
+
         assert_eq!(side(North, East), LEFT);
         assert_eq!(posts(North, |d| (d == East).then_some(South)), 2);
         assert_eq!(posts(North, |d| (d == West).then_some(North)), 1);

@@ -1,6 +1,3 @@
-// The rubber sapling: it grows on the random-tick odds of the original (spec: 1 in 300 random
-// ticks per stage, light 9 or more) into a rubber tree.
-
 use super::world::{is_air, offset, set};
 use rp2;
 use rp2::flora::{
@@ -18,7 +15,6 @@ fn replaceable(block: &str) -> bool {
         || matches!(block, "minecraft:snow" | "rustpower_2:rubber_sapling")
 }
 
-/// The random numbers of the plant at `pos` this tick, when it is one the game picks.
 fn picked(game: &Game, pos: [i32; 3]) -> Option<XorShift64> {
     let speed = match game.host.game_rule("minecraft:random_tick_speed") {
         Ok(mod_api::GameRuleValue::Int(speed)) => speed,
@@ -27,7 +23,6 @@ fn picked(game: &Game, pos: [i32; 3]) -> Option<XorShift64> {
     rp2::flora::random_tick(game.game_time(), pos, speed)
 }
 
-/// The light at `pos`, the sky's by day only.
 fn light(game: &Game, pos: [i32; 3]) -> u8 {
     let (block, sky) = game.native_light(pos);
     let sky = if super::power::is_day(game) {
@@ -44,8 +39,6 @@ fn near(game: &Game, pos: [i32; 3]) -> Near {
     })
 }
 
-/// Flax grows by the original's rule, and a ripe plant puts out its top once
-/// (`BlockCustomCrops`): a top that is broken off does not come back.
 pub fn flax(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     let Some(stage) = near(game, pos).stage.filter(|&s| s != FLAX_UPPER) else {
         return;
@@ -95,7 +88,6 @@ pub fn sapling(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     }
 }
 
-/// A 3x3 trunk for the bottom layers, one log above, and a canopy round the top.
 fn grow(game: &mut Game, pos: [i32; 3], roll: u32) {
     let height = tree_height(roll);
     let (floor, world) = game.native_world_height();
@@ -103,7 +95,7 @@ fn grow(game: &mut Game, pos: [i32; 3], roll: u32) {
         return;
     }
     let [x, y, z] = pos;
-    // The column must be clear before anything is placed.
+
     if (1..height + 2).any(|dy| !replaceable(&game.native_block([x, y + dy, z]))) {
         return;
     }

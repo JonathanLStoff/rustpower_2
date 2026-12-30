@@ -1,19 +1,7 @@
-//! World generation handler and terrain feature placement (`spec §5`).
-//!
-//! Java reference: `eloraam/world/WorldGenHandler.java`.
-//!
-//! Features per chunk:
-//! - 8 custom ore veins (Ruby, Green Sapphire, Sapphire, Silver, Tin, Copper, Tungsten, Nikolite).
-//! - 4 Marble strata pockets (Y 32..63).
-//! - 1/256 chance of active Basalt Volcano with lava chamber.
-//! - Biome-dependent Indigo flower patches.
-//! - Biome-dependent Jungle Rubber Trees (6/chunk in Jungle biomes).
-
 use crate::ores::ALL_ORES;
 use crate::stone::{marble_fill, BlockClass};
 use crate::trees::{indigo_patches_for_biome, rubber_trees_for_biome, tree_height};
 
-/// Placed block record in world generation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GenBlock {
     pub x: i32,
@@ -23,7 +11,6 @@ pub struct GenBlock {
     pub meta: u8,
 }
 
-/// Simple deterministic RNG for chunk feature population.
 pub struct ChunkRng {
     state: u64,
 }
@@ -50,14 +37,12 @@ impl ChunkRng {
     }
 }
 
-/// Generates all RustPower 2 ores and features within a 16x16 chunk.
 pub fn generate_chunk(chunk_x: i32, chunk_z: i32, biome: &str, world_seed: u64) -> Vec<GenBlock> {
     let mut rng = ChunkRng::new(chunk_x, chunk_z, world_seed);
     let mut blocks = Vec::new();
     let base_x = chunk_x * 16;
     let base_z = chunk_z * 16;
 
-    // 1. Ore veins
     for ore in ALL_ORES {
         let gen = ore.gen();
         for _ in 0..gen.clusters {
@@ -65,7 +50,6 @@ pub fn generate_chunk(chunk_x: i32, chunk_z: i32, biome: &str, world_seed: u64) 
             let y = rng.next_range(gen.y_range) as i32;
             let z = base_z + rng.next_range(16) as i32;
 
-            // Simple cluster footprint around (x, y, z)
             let cluster_size = gen.vein_size.min(10);
             for i in 0..cluster_size {
                 let ox = x + (i as i32 % 3) - 1;
@@ -83,7 +67,6 @@ pub fn generate_chunk(chunk_x: i32, chunk_z: i32, biome: &str, world_seed: u64) 
         }
     }
 
-    // 2. Marble pockets (4 pockets/chunk, Y 32..63)
     for _ in 0..4 {
         let x = base_x + rng.next_range(16) as i32;
         let y = 32 + rng.next_range(32) as i32;
@@ -110,7 +93,6 @@ pub fn generate_chunk(chunk_x: i32, chunk_z: i32, biome: &str, world_seed: u64) 
         }
     }
 
-    // 3. Basalt Volcanoes (1 in 256 chance per chunk)
     if rng.next_range(256) == 0 {
         let vx = base_x + 8;
         let vz = base_z + 8;
@@ -124,7 +106,7 @@ pub fn generate_chunk(chunk_x: i32, chunk_z: i32, biome: &str, world_seed: u64) 
                 for dz in -radius..=radius {
                     let dist_sq = dx * dx + dz * dz;
                     if dist_sq <= 1 {
-                        // Magma conduit core
+
                         blocks.push(GenBlock {
                             x: vx + dx,
                             y,
@@ -133,7 +115,7 @@ pub fn generate_chunk(chunk_x: i32, chunk_z: i32, biome: &str, world_seed: u64) 
                             meta: 0,
                         });
                     } else if dist_sq <= radius * radius {
-                        // Basalt cone wall
+
                         blocks.push(GenBlock {
                             x: vx + dx,
                             y,
@@ -147,7 +129,6 @@ pub fn generate_chunk(chunk_x: i32, chunk_z: i32, biome: &str, world_seed: u64) 
         }
     }
 
-    // 4. Wild Indigo Flowers
     let flower_patches = indigo_patches_for_biome(biome);
     for _ in 0..flower_patches {
         let fx = base_x + rng.next_range(16) as i32;
@@ -161,14 +142,12 @@ pub fn generate_chunk(chunk_x: i32, chunk_z: i32, biome: &str, world_seed: u64) 
         });
     }
 
-    // 5. Jungle Rubber Trees
     let rubber_trees = rubber_trees_for_biome(biome);
     for _ in 0..rubber_trees {
         let tx = base_x + rng.next_range(16) as i32;
         let tz = base_z + rng.next_range(16) as i32;
         let th = tree_height(rng.next_range(6));
 
-        // 3x3 trunk base
         for ty in 0..7 {
             for dx in -1..=1 {
                 for dz in -1..=1 {
@@ -183,7 +162,6 @@ pub fn generate_chunk(chunk_x: i32, chunk_z: i32, biome: &str, world_seed: u64) 
             }
         }
 
-        // Tree crown
         for cy in 7..th {
             blocks.push(GenBlock {
                 x: tx,

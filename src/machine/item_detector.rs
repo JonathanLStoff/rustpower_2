@@ -1,41 +1,32 @@
-//! Item Detector (`rustpower_2:item_detector`): port of `TileItemDetect`.
-//!
-//! Pure logic. Items enter at the front-facing tube end (`Rotation ^ 1`, state 1), are matched
-//! against a nine-slot filter template and counted; the count is turned into redstone pulses
-//! by `on_game_tick` (`g()`). The item then continues out of the rear (`Rotation`), through
-//! the engine-supplied `handleItem` callback. Bounced items come back in at the rear (state 2).
-
 use super::base::MachineFlags;
 use super::breaker::{BufferedItem, TubeBuffer, TUBE_STATE_BOUNCE};
 use crate::ItemStack;
 use rekkit_core::side::Direction;
 use serde::{Deserialize, Serialize};
 
-/// Number of filter slots (`k_()`).
 pub const DETECTOR_SLOTS: usize = 9;
-/// Per-slot stack limit (`c()`).
+
 pub const DETECTOR_STACK_LIMIT: u32 = 64;
-/// Tube state of an item entering from the input end.
+
 pub const TUBE_STATE_ENTER: i32 = 1;
-/// Ticks before the active flag drops after an item passed or bounced.
+
 pub const DETECTOR_ACTIVE_DELAY: u32 = 5;
-/// Ticks before retrying when the buffer could not be emptied.
+
 pub const DETECTOR_RETRY_DELAY: u32 = 10;
-/// Extended id of `TileItemDetect`.
+
 pub const DETECTOR_EXTENDED_ID: u8 = 4;
-/// GUI event id carrying the mode byte (`ContainerItemDetect.handleGuiEvent`).
+
 pub const GUI_EVENT_MODE: u8 = 1;
-/// Mode button area in the GUI: x, y, width, height (`GuiItemDetect`).
+
 pub const MODE_BUTTON: [i32; 4] = [117, 54, 15, 15];
 
-/// What the detector counts (`mode`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DetectMode {
-    /// Count every item of a matching stack.
+
     Items = 0,
-    /// Count one per matching stack.
+
     Stacks = 1,
-    /// Signal while any item is held in the buffer.
+
     Continuous = 2,
 }
 
@@ -47,28 +38,27 @@ impl DetectMode {
             _ => Self::Items,
         }
     }
-    /// Left click on the GUI button.
+
     pub const fn next(self) -> Self {
         Self::from_u8((self as u8 + 1) % 3)
     }
-    /// Right click on the GUI button.
+
     pub const fn prev(self) -> Self {
         Self::from_u8((self as u8 + 2) % 3)
     }
 }
 
-/// `TileItemDetect`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TileItemDetector {
     pub rotation: Direction,
     pub flags: MachineFlags,
     pub buffer: TubeBuffer,
-    /// Pulses still owed (`count`).
+
     pub count: i32,
     pub mode: DetectMode,
     pub contents: [Option<ItemStack>; DETECTOR_SLOTS],
     pub scheduled_tick: Option<u32>,
-    /// Set whenever the redstone output changed; the engine notifies neighbours and clears it.
+
     #[serde(skip)]
     pub signal_changed: bool,
 }
@@ -87,12 +77,10 @@ impl TileItemDetector {
         }
     }
 
-    /// `Rotation ^ 1`: where items come in.
     pub fn input_side(&self) -> Direction {
         self.rotation.opposite()
     }
 
-    /// `getTubeConnectableSides`: both ends of the axis.
     pub fn can_connect_tube(&self, side: Direction) -> bool {
         side == self.rotation || side == self.rotation.opposite()
     }
@@ -101,7 +89,6 @@ impl TileItemDetector {
         self.scheduled_tick = Some(ticks);
     }
 
-    /// `FilterMap.containsKey`: id and damage equal. Empty slots do not count.
     pub fn filter_matches(&self, item: &ItemStack) -> bool {
         self.contents
             .iter()
@@ -114,7 +101,6 @@ impl TileItemDetector {
         !self.contents.iter().flatten().any(|f| f.count != 0)
     }
 
-    /// `tubeItemCanEnter`.
     pub fn tube_item_can_enter(&self, side: Direction, state: i32) -> bool {
         if side == self.rotation && state == TUBE_STATE_BOUNCE {
             true
@@ -123,7 +109,6 @@ impl TileItemDetector {
         }
     }
 
-    /// `tubeItemEnter`.
     pub fn tube_item_enter(
         &mut self,
         side: Direction,
@@ -165,7 +150,6 @@ impl TileItemDetector {
         }
     }
 
-    /// `drainBuffer`.
     pub fn drain_buffer(&mut self, handle_item: &mut dyn FnMut(&BufferedItem) -> bool) {
         while let Some(last) = self.buffer.last() {
             if !handle_item(last) {
@@ -185,7 +169,6 @@ impl TileItemDetector {
         }
     }
 
-    /// `g()`: the per-tick pulse generator for the counting modes.
     pub fn on_game_tick(&mut self) {
         if self.mode == DetectMode::Continuous {
             return;
@@ -212,7 +195,6 @@ impl TileItemDetector {
         }
     }
 
-    /// `onTileTick`; returns true when the active flag changed (client update needed).
     pub fn on_tile_tick(&mut self, handle_item: &mut dyn FnMut(&BufferedItem) -> bool) -> bool {
         self.scheduled_tick = None;
         if !self.buffer.is_empty() {
@@ -229,22 +211,18 @@ impl TileItemDetector {
         }
     }
 
-    /// `isPoweringTo`: every face but the input end.
     pub fn is_powering_to(&self, side: Direction) -> bool {
         side != self.input_side() && self.flags.powered
     }
 
-    /// `handleGuiEvent` (event 1): set the mode from the client's byte.
     pub fn set_mode_from_gui(&mut self, byte: u8) {
         self.mode = DetectMode::from_u8(byte);
     }
 
-    /// `getSizeInventorySide`: the filter is reachable from every side.
     pub const fn inventory_size_for_side(&self) -> usize {
         DETECTOR_SLOTS
     }
 
-    /// `a(int, ItemStack)`: set a slot, clamping the stack to the limit.
     pub fn set(&mut self, slot: usize, stack: Option<ItemStack>) {
         if let Some(cell) = self.contents.get_mut(slot) {
             *cell = stack.map(|mut s| {
@@ -254,7 +232,6 @@ impl TileItemDetector {
         }
     }
 
-    /// `onBlockRemoval`: filter template and buffered items drop.
     pub fn drain_for_drop(&mut self) -> Vec<ItemStack> {
         let mut out: Vec<ItemStack> = self
             .contents

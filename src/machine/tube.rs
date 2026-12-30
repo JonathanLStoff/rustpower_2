@@ -1,9 +1,3 @@
-//! Pneumatic tube router: port of `TubeLib` (`RouteFinder`, `OutRouteFinder`, `InRouteFinder`,
-//! `WorldRoute`, `getConnections`, class compatibility). The FIFO buffer is `breaker::TubeBuffer`.
-//!
-//! Pure logic: the engine layer answers the questions in [`TubeWorld`]. Sides use the original
-//! numbering (0 -Y, 1 +Y, 2 -Z, 3 +Z, 4 -X, 5 +X); `side ^ 1` is the opposite.
-
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashSet};
 
@@ -11,8 +5,6 @@ pub use super::breaker::TubeBuffer;
 
 pub type Pos = (i32, i32, i32);
 
-/// `TubeLib.isCompatible`: tube connection classes (0 plain, 1..16 coloured, 17/18 redstone
-/// bridges, 19..34 coloured redstone) that may join.
 pub fn is_compatible(a: i32, b: i32) -> bool {
     if a == b {
         return true;
@@ -25,7 +17,6 @@ pub fn is_compatible(a: i32, b: i32) -> bool {
     one_way(a, b) || one_way(b, a)
 }
 
-/// Position one step along `side`.
 pub fn step(p: Pos, side: i32) -> Pos {
     match side {
         0 => (p.0, p.1 - 1, p.2),
@@ -37,11 +28,10 @@ pub fn step(p: Pos, side: i32) -> Pos {
     }
 }
 
-/// What a neighbour offers a tube on one of its sides (`isConSide`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Neighbour {
     None,
-    /// An inventory with a non-empty side range, joins class 0 tubes only.
+
     Inventory,
     Tube {
         con_class: i32,
@@ -49,7 +39,6 @@ pub enum Neighbour {
     },
 }
 
-/// `TubeLib.isConSide` for one neighbour.
 pub fn is_con_side(n: Neighbour, col: i32, side: i32) -> bool {
     match n {
         Neighbour::None => false,
@@ -60,24 +49,22 @@ pub fn is_con_side(n: Neighbour, col: i32, side: i32) -> bool {
     }
 }
 
-/// How the router sees one point on the way (`addPoint` outcomes).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Point {
-    /// Not part of the network.
+
     Skip,
-    /// A tube that routes: queue it with its entry side `side ^ 1`.
+
     Route,
-    /// A destination: solved at `weight + extra`, `start` and `side` as given.
+
     Solved { start: i32, side: i32, extra: i32 },
-    /// A tube that cannot take the item but passes it on: queue with `side1` and `weight + extra`.
+
     Pass { side: i32, extra: i32 },
 }
 
-/// The world as the router queries it.
 pub trait TubeWorld {
-    /// `getConnections`: bitmask of sides of the tube at `pos` that join something.
+
     fn connections(&self, pos: Pos) -> u8;
-    /// Classify `pos` reached through `side` (travel direction) from start side `start`.
+
     fn point(&self, pos: Pos, start: i32, side: i32) -> Point;
 }
 
@@ -92,7 +79,7 @@ pub struct WorldRoute {
 }
 
 impl Ord for WorldRoute {
-    // BinaryHeap is a max-heap: lowest weight first, then insertion order.
+
     fn cmp(&self, o: &Self) -> Ordering {
         o.weight
             .cmp(&self.weight)
@@ -105,7 +92,6 @@ impl PartialOrd for WorldRoute {
     }
 }
 
-/// `TubeLib.RouteFinder`.
 pub struct RouteFinder<'a, W: TubeWorld> {
     world: &'a W,
     pub start_dir: i32,
@@ -162,7 +148,6 @@ impl<'a, W: TubeWorld> RouteFinder<'a, W> {
         }
     }
 
-    /// `find`: the start side of the cheapest route from `from` over `sides`, or -1.
     pub fn find(&mut self, from: Pos, sides: u8) -> i32 {
         for n in 0..6 {
             if sides & (1 << n) != 0 {
@@ -190,11 +175,10 @@ impl<'a, W: TubeWorld> RouteFinder<'a, W> {
     }
 }
 
-/// `TubeLib.findRoute` / `OutRouteFinder` rules, supplied by the engine layer.
 pub trait OutRules {
-    /// `state != 3 && priority == 0 && canAddToInventory(item, pos, side1)`.
+
     fn inventory_accepts(&self, pos: Pos, side1: i32) -> bool;
-    /// Tube at `pos`: `Some((can_enter_state, can_enter_0, can_route, weight))` or `None`.
+
     fn tube_at(&self, pos: Pos, side1: i32) -> Option<TubeAnswer>;
     fn connections(&self, pos: Pos) -> u8;
 }
@@ -204,7 +188,7 @@ pub struct TubeAnswer {
     pub can_enter_state: bool,
     pub can_enter_idle: bool,
     pub can_route: bool,
-    /// `tubeWeight(side1, state)`; restrictor tubes report 1,000,000.
+
     pub weight: i32,
 }
 
@@ -238,7 +222,6 @@ impl<R: OutRules> TubeWorld for OutWorld<'_, R> {
     }
 }
 
-/// `TubeLib.findRoute(world, wc, item, sides, state, start)`: the start side or -1.
 pub fn find_route<R: OutRules>(rules: &R, from: Pos, sides: u8, start_dir: i32) -> i32 {
     let w = OutWorld(rules);
     let mut rf = RouteFinder::new(&w);
@@ -246,7 +229,6 @@ pub fn find_route<R: OutRules>(rules: &R, from: Pos, sides: u8, start_dir: i32) 
     rf.find(from, sides)
 }
 
-/// Like [`find_route`] but also returns the destination and its side.
 pub fn find_route_full<R: OutRules>(
     rules: &R,
     from: Pos,
@@ -260,20 +242,17 @@ pub fn find_route_full<R: OutRules>(
     rf.result.map(|r| (s, r))
 }
 
-/// `TubeLib.getConnections`: `own_sides`/`own_class` are the tube's, `neighbour(side)` the thing
-/// across that side.
 pub fn get_connections(own_sides: u8, own_class: i32, neighbour: impl Fn(i32) -> Neighbour) -> u8 {
-    // Neighbour sees us from the opposite side.
+
     (0..6)
         .filter(|&s| own_sides & (1 << s) != 0 && is_con_side(neighbour(s), own_class, s ^ 1))
         .fold(0u8, |m, s| m | (1 << s))
 }
 
-/// `InRouteFinder`: an inventory holding a wanted stack is a solved point.
 pub trait InRules {
     fn connections(&self, pos: Pos) -> u8;
     fn is_tube(&self, pos: Pos) -> bool;
-    /// For an inventory at `pos` entered via `side2`: `Some(slot_match)` if it holds a match.
+
     fn inventory_match(&self, pos: Pos, side2: i32) -> Option<Option<i32>>;
 }
 
@@ -309,7 +288,6 @@ impl<R: InRules> TubeWorld for InWorld<'_, R> {
     }
 }
 
-/// Route toward a wanted inventory; returns the matching filter slot and the result route.
 pub fn find_in_route<R: InRules>(rules: &R, from: Pos, sides: u8) -> Option<(i32, WorldRoute)> {
     let w = InWorld(rules);
     let mut rf = RouteFinder::new(&w);
@@ -326,7 +304,7 @@ mod tests {
     use std::collections::HashMap;
 
     struct Net {
-        tubes: HashMap<Pos, i32>, // pos -> extra weight
+        tubes: HashMap<Pos, i32>,
         chest: Pos,
     }
     impl OutRules for Net {
@@ -371,16 +349,16 @@ mod tests {
         let (s, r) = find_route_full(&net, (0, 0, 0), 1 << 5, 5).unwrap();
         assert_eq!(s, 5);
         assert_eq!(r.pos, (4, 0, 0));
-        // start weight 0, then hops through tubes 1,2,3 (+2 each from 1->2, 2->3, 3->chest).
+
         assert_eq!(r.weight, 6);
     }
 
     #[test]
     fn restrictor_is_last_resort() {
-        // Two branches off (1,0,0): a restrictor on +X side, a longer plain loop up and around.
+
         let mut tubes = HashMap::new();
         tubes.insert((1, 0, 0), 0);
-        tubes.insert((2, 0, 0), 1_000_000); // restrictor, adjacent to chest
+        tubes.insert((2, 0, 0), 1_000_000);
         tubes.insert((1, 1, 0), 0);
         tubes.insert((2, 1, 0), 0);
         tubes.insert((3, 1, 0), 0);

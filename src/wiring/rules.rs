@@ -1,20 +1,11 @@
-//! Redstone rules of `com.eloraam.redpower.core.RedPowerLib`: connection-mask mapping, vanilla
-//! powering checks, connectable-face queries and around-the-corner (external) connections.
-//!
-//! The Java reads the world through block ids and tile entities; here the world is the
-//! [`RuleWorld`] trait so the rules stay pure and unit-testable (no engine calls). Connection
-//! masks are 30-bit: bit `face * 4 + n` of [`CON_DIR_MASKS`] words, as in the original.
-
 use crate::core::spatial::WorldCoord;
 use crate::wiring::network::CON_DIR_MASKS;
 use std::collections::HashSet;
 
-/// Every connection bit (`1073741823`).
 pub const ALL_CONNECTIONS: u32 = 1_073_741_823;
-/// Bits of the 24 on-face connections (`16777215`).
+
 pub const FACE_CONNECTIONS: u32 = 16_777_215;
 
-/// `getConDirMask(dir)`: connection bits facing `dir`; any `dir > 4` is the +X mask.
 pub fn con_dir_mask(dir: i32) -> u32 {
     CON_DIR_MASKS[dir.clamp(0, 5) as usize]
 }
@@ -27,7 +18,6 @@ fn swap2(c: u32) -> u32 {
     c ^ (((c ^ (c >> 2)) & 3) * 5)
 }
 
-/// `mapConToLocal(cons, face)`.
 pub fn map_con_to_local(cons: u32, face: u32) -> u32 {
     let c = (cons >> (face * 4)) & 15;
     match face {
@@ -41,7 +31,6 @@ pub fn map_con_to_local(cons: u32, face: u32) -> u32 {
     }
 }
 
-/// `mapLocalToCon(loc, face)`.
 pub fn map_local_to_con(loc: u32, face: u32) -> u32 {
     let l = match face {
         0 => loc,
@@ -55,29 +44,24 @@ pub fn map_local_to_con(loc: u32, face: u32) -> u32 {
     l << (face * 4)
 }
 
-/// `mapRotToLocal(rm, rot)` (`rot` 0..=3).
 pub fn map_rot_to_local(rm: u32, rot: u32) -> u32 {
     let rm = ((rm << rot) | (rm >> (4 - rot))) & 15;
     (rm & 8) | ((rm & 3) << 1) | ((rm >> 2) & 1)
 }
 
-/// `mapLocalToRot(rm, rot)` (`rot` 0..=3).
 pub fn map_local_to_rot(rm: u32, rot: u32) -> u32 {
     let rm = (rm & 8) | ((rm & 6) >> 1) | ((rm << 2) & 4);
     ((rm << (4 - rot)) | (rm >> rot)) & 15
 }
 
-/// `mapConToRot(con, rot)`: `rot` is `face * 4 + spin`.
 pub fn map_con_to_rot(con: u32, rot: u32) -> u32 {
     map_local_to_rot(map_con_to_local(con, rot >> 2), rot & 3)
 }
 
-/// `mapRotToCon(con, rot)`.
 pub fn map_rot_to_con(con: u32, rot: u32) -> u32 {
     map_local_to_con(map_rot_to_local(con, rot & 3), rot >> 2)
 }
 
-/// `getDirToRedstone(rsd)`: our side to vanilla's horizontal redstone direction.
 pub fn dir_to_redstone(rsd: i32) -> i32 {
     match rsd {
         3 => 2,
@@ -87,7 +71,6 @@ pub fn dir_to_redstone(rsd: i32) -> i32 {
     }
 }
 
-/// Block one step from `p` through `side` (0..=5: -Y, +Y, -Z, +Z, -X, +X).
 pub fn offset(p: WorldCoord, side: i32) -> WorldCoord {
     let (dx, dy, dz) = match side {
         0 => (0, -1, 0),
@@ -101,7 +84,6 @@ pub fn offset(p: WorldCoord, side: i32) -> WorldCoord {
     WorldCoord::new(p.x + dx, p.y + dy, p.z + dz)
 }
 
-/// `addCompatibleMapping` / `isCompatible`: which connect classes talk to each other.
 #[derive(Debug, Default, Clone)]
 pub struct PowerClasses {
     pairs: HashSet<(i32, i32)>,
@@ -120,16 +102,15 @@ impl PowerClasses {
     }
 }
 
-/// The `IConnectable` / `IRedPowerConnectable` view of a tile.
 #[derive(Debug, Clone, Default)]
 pub struct Connectable {
-    /// `getConnectClass(side)` for sides 0..=5.
+
     pub connect_class: [i32; 6],
-    /// `getConnectableMask()`.
+
     pub connectable_mask: u32,
-    /// `getCornerPowerMode()`: 0 none, 1 and 2 and 3 as in `getES1`.
+
     pub corner_mode: i32,
-    /// `getPoweringMask(ch)` for channels 0..=16 (empty when not a power source).
+
     pub powering_mask: Vec<u32>,
 }
 
@@ -139,57 +120,55 @@ impl Connectable {
     }
 }
 
-/// What kind of block stands at a position, for the cases `RedPowerLib` special-cases.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlockKind {
     Air,
-    /// Vanilla redstone dust (`amq.ay`).
+
     RedstoneWire,
-    /// Piston base or sticky piston (`amq.Y`, `amq.ac`) with metadata.
+
     Piston {
         meta: i32,
     },
-    /// Piston head (`amq.af`); `base_is_piston` and the base's metadata from its tile.
+
     PistonExtension {
         base_is_piston: bool,
         meta: i32,
     },
-    /// Blocks that connect on every face (`amq.S`, `aU`, `ci`, `aM`, `aT`, `aS`).
+
     ConnectsEverywhere,
-    /// Redstone repeater (`amq.bk`, `bl`) with metadata.
+
     Repeater {
         meta: i32,
     },
-    /// Microblock cover plate (`CoverLib.blockCoverPlate`) with metadata and its cover mask.
+
     CoverPlate {
         meta: i32,
         cover_mask: Option<u32>,
     },
-    /// Fluid blocks (`amq.D`, `amq.E`) that an external connection may pass through.
+
     Fluid,
     Other,
 }
 
-/// World queries the rules need.
 pub trait RuleWorld {
     fn kind(&self, p: WorldCoord) -> BlockKind;
     fn connectable(&self, p: WorldCoord) -> Option<Connectable>;
     fn classes(&self) -> &PowerClasses;
-    /// `iba.t`: opaque normal cube.
+
     fn is_opaque_cube(&self, p: WorldCoord) -> bool;
-    /// `world.f`: normal cube for wire support (only on a real world).
+
     fn is_normal_cube(&self, p: WorldCoord) -> bool;
-    /// `world.isBlockSolidOnSide`.
+
     fn is_solid_on_side(&self, p: WorldCoord, side: i32) -> bool;
-    /// `IMultipart.isSideNormal(side)` when the tile is a multipart.
+
     fn multipart_side_normal(&self, p: WorldCoord, side: i32) -> Option<bool>;
-    /// `Block.b`: weak power the block gives toward `side`.
+
     fn weak_power(&self, p: WorldCoord, side: i32) -> bool;
-    /// `Block.c`: strong power the block gives toward `side`.
+
     fn strong_power(&self, p: WorldCoord, side: i32) -> bool;
-    /// `Block.canConnectRedstone`.
+
     fn can_connect_redstone(&self, p: WorldCoord, side: i32) -> bool;
-    /// `RedPowerLib.searching`.
+
     fn searching(&self) -> bool;
 }
 
@@ -201,19 +180,15 @@ fn is_wire<W: RuleWorld>(w: &W, p: WorldCoord) -> bool {
     w.kind(p) == BlockKind::RedstoneWire
 }
 
-/// `isBlockRedstone(p, l)`: redstone dust one step through `l`.
 pub fn is_block_redstone<W: RuleWorld>(w: &W, p: WorldCoord, l: i32) -> bool {
     is_wire(w, offset(p, l))
 }
 
-/// `isSideNormal(p, l)`: the neighbour through `l` has a solid face toward us.
 pub fn is_side_normal<W: RuleWorld>(w: &W, p: WorldCoord, l: i32) -> bool {
     let q = offset(p, l);
     w.is_opaque_cube(q) || w.multipart_side_normal(q, l ^ 1).unwrap_or(false)
 }
 
-/// `canSupportWire(p, l)`. The piston branch compares the metadata with the block's x
-/// coordinate, exactly as the decompiled original does (`i != md`).
 pub fn can_support_wire<W: RuleWorld>(w: &W, p: WorldCoord, l: i32) -> bool {
     let q = offset(p, l);
     let l = l ^ 1;
@@ -230,7 +205,6 @@ pub fn can_support_wire<W: RuleWorld>(w: &W, p: WorldCoord, l: i32) -> bool {
     }
 }
 
-/// `isStrongPoweringTo(p, l)`.
 pub fn is_strong_powering_to<W: RuleWorld>(w: &W, p: WorldCoord, l: i32) -> bool {
     if !exists(w, p) || (w.searching() && is_wire(w, p)) {
         return false;
@@ -238,9 +212,8 @@ pub fn is_strong_powering_to<W: RuleWorld>(w: &W, p: WorldCoord, l: i32) -> bool
     w.strong_power(p, l)
 }
 
-/// `isStrongPowered(p, l)`: any neighbour except the one through `l` strongly powers `p`.
 pub fn is_strong_powered<W: RuleWorld>(w: &W, p: WorldCoord, l: i32) -> bool {
-    // (excluded side, neighbour side, powering direction)
+
     const CHECKS: [(i32, i32, i32); 6] = [
         (1, 0, 0),
         (0, 1, 1),
@@ -254,7 +227,6 @@ pub fn is_strong_powered<W: RuleWorld>(w: &W, p: WorldCoord, l: i32) -> bool {
         .any(|&(skip, side, dir)| l != skip && is_strong_powering_to(w, offset(p, side), dir))
 }
 
-/// `isWeakPoweringTo(p, l)`.
 pub fn is_weak_powering_to<W: RuleWorld>(w: &W, p: WorldCoord, l: i32) -> bool {
     if !exists(w, p) || (w.searching() && is_wire(w, p)) {
         return false;
@@ -262,7 +234,6 @@ pub fn is_weak_powering_to<W: RuleWorld>(w: &W, p: WorldCoord, l: i32) -> bool {
     w.weak_power(p, l) || (l > 1 && is_wire(w, p) && w.weak_power(p, 1))
 }
 
-/// `isPoweringTo(p, l)`.
 pub fn is_powering_to<W: RuleWorld>(w: &W, p: WorldCoord, l: i32) -> bool {
     if !exists(w, p) {
         return false;
@@ -284,14 +255,11 @@ pub fn is_powering_to<W: RuleWorld>(w: &W, p: WorldCoord, l: i32) -> bool {
     false
 }
 
-/// `isPowered(p, cons, indside)`: weakly powered through `cons` faces, or indirectly through
-/// the faces in the `indside` bit set (bit `n` = side `n`).
 pub fn is_powered<W: RuleWorld>(w: &W, p: WorldCoord, cons: u32, indside: u32) -> bool {
     (0..6).any(|d| cons & CON_DIR_MASKS[d as usize] != 0 && is_weak_powering_to(w, offset(p, d), d))
         || (0..6).any(|d| indside & (1 << d) != 0 && is_powering_to(w, offset(p, d), d))
 }
 
-/// `getSidePowerMask(p, ch, side)` (private in Java).
 pub fn side_power_mask<W: RuleWorld>(w: &W, p: WorldCoord, ch: usize, side: i32) -> u32 {
     let mask = con_dir_mask(side);
     if let Some(irp) = w.connectable(p) {
@@ -309,7 +277,6 @@ pub fn side_power_mask<W: RuleWorld>(w: &W, p: WorldCoord, ch: usize, side: i32)
     }
 }
 
-/// `getPowerState(p, cons, ch)`: which of the `cons` bits are powered on channel `ch`.
 pub fn power_state<W: RuleWorld>(w: &W, p: WorldCoord, cons: u32, ch: usize) -> u32 {
     let mut trs = 0;
     for d in 0..6 {
@@ -320,7 +287,6 @@ pub fn power_state<W: RuleWorld>(w: &W, p: WorldCoord, cons: u32, ch: usize) -> 
     trs & cons
 }
 
-/// `getRotPowerState(p, rcon, rot, ch)`.
 pub fn rot_power_state<W: RuleWorld>(w: &W, p: WorldCoord, rcon: u32, rot: u32, ch: usize) -> u32 {
     let ps = power_state(w, p, map_rot_to_con(rcon, rot), ch);
     map_con_to_rot(ps, rot)
@@ -335,7 +301,6 @@ fn piston_cons(meta: i32) -> u32 {
     }
 }
 
-/// `getConSides(p, side, pcl)`: connection bits the block at `p` offers toward `side`.
 pub fn con_sides<W: RuleWorld>(w: &W, p: WorldCoord, side: i32, pcl: i32) -> u32 {
     let kind = w.kind(p);
     if kind == BlockKind::Air {
@@ -401,8 +366,6 @@ fn ext_side_one<W: RuleWorld>(w: &W, p: WorldCoord, side: i32, pcl: i32, cc: i32
     }
 }
 
-/// `getExtConSides(irp, p, dir, cc)`: around-the-corner connections of the tile `irp` into
-/// the block at `p`, which is one step from the tile through `dir`.
 pub fn ext_con_sides<W: RuleWorld>(
     w: &W,
     irp: &Connectable,
@@ -437,7 +400,7 @@ pub fn ext_con_sides<W: RuleWorld>(
     }
     let pcl = irp.connect_class[dir as usize];
     let mut isv = 0;
-    // (cons bits tested, neighbour side, face the neighbour is read from, result mask)
+
     const PROBES: [(u32, i32, i32, u32); 6] = [
         (15, 0, 1, 2_236_928),
         (240, 1, 0, 1_118_464),
@@ -464,10 +427,9 @@ pub fn ext_con_sides<W: RuleWorld>(
     }
 }
 
-/// `getConnections(irp, p)`: direct connections of the tile `irp` standing at `p`.
 pub fn connections<W: RuleWorld>(w: &W, irp: &Connectable, p: WorldCoord) -> u32 {
     let cons = irp.connectable_mask;
-    // (neighbour side, face the neighbour is read from)
+
     const SIDES: [(i32, i32); 6] = [(0, 1), (1, 0), (2, 3), (3, 2), (4, 5), (5, 4)];
     let mut cs = 0;
     for (d, from) in SIDES {
@@ -480,20 +442,16 @@ pub fn connections<W: RuleWorld>(w: &W, irp: &Connectable, p: WorldCoord) -> u32
     cs & cons
 }
 
-/// `getExtConnections(irp, p)`.
 pub fn ext_connections<W: RuleWorld>(w: &W, irp: &Connectable, p: WorldCoord) -> u32 {
     (0..6).fold(0, |cs, d| {
         cs | ext_con_sides(w, irp, offset(p, d), d, irp.corner_mode)
     })
 }
 
-/// `getExtConnectionExtras(irp, p)`: as above with corner mode 3.
 pub fn ext_connection_extras<W: RuleWorld>(w: &W, irp: &Connectable, p: WorldCoord) -> u32 {
     (0..6).fold(0, |cs, d| cs | ext_con_sides(w, irp, offset(p, d), d, 3))
 }
 
-/// `updateIndirectNeighbors`: every position within Manhattan distance 3 that gets a neighbour
-/// notification (343 cells minus the corners: 63 for distance <= 3 including `p` itself).
 pub fn indirect_neighbors(p: WorldCoord) -> Vec<WorldCoord> {
     let mut out = Vec::new();
     for a in -3i32..=3 {
@@ -619,7 +577,7 @@ mod tests {
         assert!(is_powering_to(&w, n, 5));
         assert!(is_powered(&w, O, 0, 1 << 5));
         assert!(!is_powered(&w, O, 0, 1 << 4));
-        // A direct (weak) check does not see strong power through the block.
+
         assert!(!is_powered(&w, O, CON_DIR_MASKS[5], 0));
     }
 
@@ -652,7 +610,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        // bit 0 becomes bit 1 and is then masked by the +Y direction mask.
+
         assert_eq!(side_power_mask(&w, n, 0, 1), 2 & con_dir_mask(1));
     }
 
@@ -715,7 +673,7 @@ mod tests {
             corner_mode: 1,
             ..Default::default()
         };
-        // The corner position is solid: no external connection.
+
         let below = offset(O, 0);
         w.kinds.insert(below, BlockKind::Other);
         assert_eq!(ext_connections(&w, &c, O), 0);

@@ -1,9 +1,3 @@
-//! Project Table (`TileAdvBench`, `ContainerAdvBench`, `GuiAdvBench`, `SlotCraftRefill`).
-//!
-//! Tile layout (28 slots): 0..9 persistent 3x3 grid, 9 plan, 10..28 storage (18).
-//! Container layout (29 slots, the order of the screen): 0..9 grid, 9 plan,
-//! 10 craft result (computed, never stored), 11..29 storage.
-//! Pure logic; the recipe lookup itself is the engine's and is passed in.
 #![allow(clippy::needless_range_loop)]
 
 use crate::{Inventory, ItemStack};
@@ -20,14 +14,13 @@ pub const STORAGE_SIZE: usize = 18;
 pub const CONTAINER_SLOTS: usize = 29;
 pub const CONTAINER_RESULT: usize = 10;
 pub const CONTAINER_STORAGE_START: usize = 11;
-/// `GuiAdvBench` "write plan" button area (x 18..=32, y 55..=69) and its event id.
+
 pub const PLAN_BUTTON: [f32; 4] = [18.0, 55.0, 32.0, 69.0];
 pub const EVENT_WRITE_PLAN: i32 = 1;
 pub const SIZE: [f32; 2] = [176.0, 222.0];
 pub const INVENTORY_ORIGIN: [f32; 2] = [8.0, 140.0];
 pub const FULL_MASK: u32 = 511;
 
-/// Slot positions in container order (grid, plan, result, storage).
 pub fn slot_positions() -> Vec<[f32; 2]> {
     let mut v = Vec::with_capacity(CONTAINER_SLOTS);
     for i in 0..3 {
@@ -45,7 +38,6 @@ pub fn slot_positions() -> Vec<[f32; 2]> {
     v
 }
 
-/// Tile slot -> container slot.
 pub fn tile_to_container(tile: usize) -> usize {
     if tile < STORAGE_START {
         tile
@@ -54,7 +46,6 @@ pub fn tile_to_container(tile: usize) -> usize {
     }
 }
 
-/// Container slot -> tile slot (`None` for the result slot).
 pub fn container_to_tile(slot: usize) -> Option<usize> {
     match slot {
         CONTAINER_RESULT => None,
@@ -63,17 +54,14 @@ pub fn container_to_tile(slot: usize) -> Option<usize> {
     }
 }
 
-/// Container slots sided automation reaches: the storage rows only.
 pub fn sided_container_slots() -> Vec<usize> {
     (CONTAINER_STORAGE_START..CONTAINER_SLOTS).collect()
 }
 
-/// Ore-dictionary-free item match (id and damage).
 pub fn matches(a: &ItemStack, b: &ItemStack) -> bool {
     a.item_id == b.item_id && a.damage == b.damage
 }
 
-/// A written plan: the 9 ingredients (`requires`) and the crafted result.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Plan {
     pub requires: [Option<ItemStack>; 9],
@@ -95,7 +83,7 @@ fn dec(s: &str) -> Option<ItemStack> {
 }
 
 impl Plan {
-    /// `result|slot=stack;slot=stack` for the entity's string map.
+
     pub fn encode(&self) -> String {
         let r = self.result.as_ref().map(enc).unwrap_or_default();
         let req: Vec<String> = self
@@ -107,7 +95,6 @@ impl Plan {
         format!("{r}|{}", req.join(";"))
     }
 
-    /// The plan item's tooltip (`ItemPlan`): what it makes, and how many of what it takes.
     pub fn lines(&self) -> Vec<String> {
         let name = |s: &ItemStack| {
             let path = s.item_id.split_once(':').map_or(&*s.item_id, |(_, p)| p);
@@ -147,11 +134,11 @@ impl Plan {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectTable {
-    /// 28 tile slots.
+
     pub inv: Inventory,
-    /// Data of the full plan in slot 9 (the item stack carries no NBT here).
+
     pub plan: Option<Plan>,
-    /// Facing from the placer's yaw (`TileAdvBench.onBlockPlaced`).
+
     pub rotation: u8,
 }
 
@@ -170,7 +157,6 @@ impl ProjectTable {
         }
     }
 
-    /// `floor(yaw * 4 / 360 + 0.5) & 3`.
     pub fn rotation_from_yaw(yaw: f32) -> u8 {
         ((yaw * 4.0 / 360.0 + 0.5).floor() as i32 & 3) as u8
     }
@@ -190,14 +176,11 @@ impl ProjectTable {
         }
     }
 
-    /// First storage slot (tile index) holding a stack matching `a`.
     pub fn find_match(&self, a: &ItemStack) -> Option<usize> {
         (STORAGE_START..STORAGE_START + STORAGE_SIZE)
             .find(|&i| self.at(i).is_some_and(|t| t.count > 0 && matches(a, t)))
     }
 
-    /// Bit i set when grid cell i is filled, not demanded by the plan, or
-    /// coverable from storage (`getSatisfyMask`).
     pub fn satisfy_mask(&self) -> u32 {
         let items = self.plan_items();
         let mut bits = 0u32;
@@ -235,9 +218,6 @@ impl ProjectTable {
         bits
     }
 
-    /// The 3x3 handed to the recipe lookup: the grid, with plan cells that
-    /// are empty filled from a matching storage stack (`ContainerAdvBench.a(la)`).
-    /// `Java` only did this when the match index was above 0, always true here.
     pub fn crafting_grid(&self) -> [Option<ItemStack>; 9] {
         let items = self.plan_items();
         std::array::from_fn(|i| {
@@ -253,7 +233,6 @@ impl ProjectTable {
         })
     }
 
-    /// The result slot content: only when every cell is satisfied.
     pub fn craft_result(
         &self,
         lookup: impl Fn(&[Option<ItemStack>; 9]) -> Option<ItemStack>,
@@ -265,8 +244,6 @@ impl ProjectTable {
         }
     }
 
-    /// `SlotCraftRefill.isLastUse`: true when taking the result once more
-    /// could not be repeated from the grid and storage.
     pub fn is_last_use(&self) -> bool {
         let mut bits = 0u32;
         for i in 0..GRID {
@@ -315,10 +292,6 @@ impl ProjectTable {
         Some(one)
     }
 
-    /// Pays for the result the player took (`SlotCraftRefill.a`): plan cells that were empty
-    /// from storage, every filled cell one of its own. What an ingredient leaves (`rest`, a
-    /// bucket) takes its place, and unless this was the last use the cells refill from storage.
-    /// Returns what found no room.
     pub fn on_craft_taken(&mut self, rest: &[Option<ItemStack>; 9]) -> Vec<ItemStack> {
         let plan: Option<[Option<ItemStack>; 9]> = self.plan_items().cloned();
         let cur: Vec<Option<ItemStack>> = (0..GRID).map(|i| self.at(i).cloned()).collect();
@@ -354,15 +327,13 @@ impl ProjectTable {
             if left.is_none() {
                 self.inv.slots[i] = self.take_one(idx);
             } else if left == rest[i] && left.as_ref().is_some_and(|l| !matches(l, c)) {
-                // The empty bucket goes where the next full one was.
+
                 self.inv.slots.swap(i, idx);
             }
         }
         spill
     }
 
-    /// `GuiEvent 1`: writes the plan when a blank plan sits in the plan slot.
-    /// `result` is the current craft result; nothing happens without one.
     pub fn write_plan(&mut self, result: Option<ItemStack>) -> bool {
         let blank = self.at(PLAN_SLOT).is_some_and(|p| p.item_id == BLANK_PLAN);
         if !blank || result.is_none() {
@@ -380,7 +351,6 @@ impl ProjectTable {
         true
     }
 
-    /// Items dropped when broken: slots 0..27 (the original skips slot 27).
     pub fn removal_drops(&self) -> Vec<ItemStack> {
         self.inv.slots[..27]
             .iter()
@@ -390,7 +360,6 @@ impl ProjectTable {
             .collect()
     }
 
-    /// Stack limit of the tile.
     pub fn set_slot(&mut self, slot: usize, stack: Option<ItemStack>) {
         self.inv.slots[slot] = stack.map(|mut s| {
             s.count = s.count.min(64);
@@ -401,7 +370,6 @@ impl ProjectTable {
         }
     }
 
-    /// Entity items in container order (result slot left empty).
     pub fn to_container_items(&self) -> Vec<Option<ItemStack>> {
         let mut v = vec![None; CONTAINER_SLOTS];
         for (t, s) in self.inv.slots.iter().enumerate() {
@@ -438,32 +406,25 @@ impl ProjectTable {
     }
 }
 
-/// What the engine's recipe lookup makes of a grid.
 #[derive(Debug, Clone, Default)]
 pub struct Crafting {
     pub result: Option<ItemStack>,
-    /// What each cell's ingredient leaves behind.
+
     pub rest: [Option<ItemStack>; 9],
 }
 
-/// What a `step` leaves to the caller.
 #[derive(Debug, Default)]
 pub struct Stepped {
-    /// Items that found no room, to drop.
+
     pub spill: Vec<ItemStack>,
-    /// The plan just written, to keep on the plan item in `PLAN_SLOT`.
+
     pub wrote: Option<Plan>,
 }
 
-/// The result on offer in the result slot, not paid for yet.
 const SHOWN: &str = "shown";
-/// Set by the screen's button, until the next step writes the plan.
+
 const WRITE: &str = "write_plan";
 
-/// Keeps the result slot of the block entity in step with its grid, as `ContainerAdvBench`
-/// does on each change. The slot is a real one, so a result in it that shrank or went was
-/// taken, and is paid for now. Only a table someone has `open` offers a result; a closed or
-/// broken one takes its offer back. `plan` is what the plan item in its slot says.
 pub fn step(
     e: &mut crate::ModBlockEntity,
     open: bool,
@@ -482,7 +443,7 @@ pub fn step(
     let (paid, left) = match (shown, slot) {
         (Some(shown), Some(slot)) if same(&shown, &slot) => (false, None),
         (Some(_), slot) => (true, slot),
-        // The rest of a stack already paid for.
+
         (None, slot) => (false, slot),
     };
     if paid {
@@ -507,13 +468,12 @@ pub fn step(
     out
 }
 
-/// What a plan asks for in an empty cell of the grid (`GuiAdvBench`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ghost {
     pub item: ItemStack,
-    /// The cell, from the screen's top left.
+
     pub at: [f32; 2],
-    /// What is laid over it, as ARGB: the panel's grey, or red for what storage lacks.
+
     pub veil: u32,
 }
 
@@ -544,10 +504,8 @@ pub fn ghosts(items: &[Option<ItemStack>], plan: Plan) -> Vec<Ghost> {
         .collect()
 }
 
-/// The menu button a shift-click on the result sends.
 pub const EVENT_CRAFT_MANY: i32 = 2;
 
-/// How many of `item` still fit in `slots`.
 pub fn room(slots: &[Option<ItemStack>], item: &ItemStack) -> u32 {
     let most = item.max_stack_size;
     let free = slots.iter().map(|slot| match slot {
@@ -558,27 +516,21 @@ pub fn room(slots: &[Option<ItemStack>], item: &ItemStack) -> u32 {
     free.sum()
 }
 
-/// A press by the player with entity id `player`, where the engine does not say who pressed.
 pub fn craft_many_by(player: i32) -> i32 {
     PRESSED_BY + player
 }
 
-/// The player of such a press.
 pub fn pressed_by(id: i32) -> Option<i32> {
     (id >= PRESSED_BY).then(|| id - PRESSED_BY)
 }
 
 const PRESSED_BY: i32 = 1 << 16;
 
-/// Whether a press at `at` on the screen is on the result slot.
 pub fn on_result(at: [f32; 2]) -> bool {
     let slot = slot_positions()[CONTAINER_RESULT];
     (0..2).all(|i| (slot[i] - 1.0..slot[i] + 17.0).contains(&at[i]))
 }
 
-/// A shift-click on the result (`ContainerAdvBench.mergeCrafting`): makes it again and again, up
-/// to a stack, while `give` finds room for it, and stops short of what would empty the grid.
-/// Returns what found no room in the table.
 pub fn craft_many(
     e: &mut crate::ModBlockEntity,
     plan: Option<&Plan>,
@@ -613,7 +565,6 @@ pub fn craft_many(
     spill
 }
 
-/// The screen's button: the next step writes the plan.
 pub fn ask_plan(nbt: &mut std::collections::HashMap<String, String>) {
     nbt.insert(WRITE.into(), "1".into());
 }
@@ -622,7 +573,6 @@ pub fn ask_plan(nbt: &mut std::collections::HashMap<String, String>) {
 mod tests {
     use super::*;
 
-    /// Four planks make a table, a milk bucket makes cake and leaves its bucket.
     fn lookup(grid: &[Option<ItemStack>; 9]) -> Crafting {
         let has = |i: usize, id: &str| grid[i].as_ref().is_some_and(|s| s.item_id == id);
         let mut out = Crafting::default();
@@ -659,7 +609,7 @@ mod tests {
         for i in [0, 1, 3] {
             plan.requires[i] = st(p, 1);
         }
-        // One lies in the grid, and storage has one for the two others.
+
         let e = table(&[
             (0, p, 1),
             (PLAN_SLOT, FULL_PLAN, 1),
@@ -685,9 +635,9 @@ mod tests {
             });
             (got.min(give), counts(&e, &[0, 1, 3, 4, CONTAINER_RESULT]))
         };
-        // The last of the planks stay, as in the original.
+
         assert_eq!(make(64), (4, vec![1, 1, 1, 1, 1]));
-        // No room for a third.
+
         assert_eq!(make(2), (2, vec![3, 3, 3, 3, 1]));
         assert!(on_result([150.0, 40.0]) && !on_result([130.0, 40.0]));
         assert_eq!(pressed_by(craft_many_by(7)), Some(7));
@@ -702,13 +652,13 @@ mod tests {
         let mut e = table(&[(0, p, 1), (1, p, 1), (3, p, 1), (4, p, 1), (11, p, 5)]);
         step(&mut e, true, None, lookup);
         assert_eq!(counts(&e, &[0, 10, 11]), [1, 1, 5]);
-        // Nothing happens while it lies there.
+
         step(&mut e, true, None, lookup);
         assert_eq!(counts(&e, &[0, 10, 11]), [1, 1, 5]);
         e.items[10] = None;
         step(&mut e, true, None, lookup);
         assert_eq!(counts(&e, &[0, 1, 3, 4, 10, 11]), [1, 1, 1, 1, 1, 1]);
-        // One plank in storage cannot repeat it: the last use leaves the grid empty.
+
         e.items[10] = None;
         step(&mut e, true, None, lookup);
         assert_eq!(counts(&e, &[0, 1, 3, 4, 10, 11]), [0, 0, 0, 0, 0, 1]);
@@ -722,7 +672,7 @@ mod tests {
         assert_eq!(counts(&e, &[10]), [1]);
         step(&mut e, false, None, lookup);
         assert_eq!(counts(&e, &[0, 1, 3, 4, 10]), [1, 1, 1, 1, 0]);
-        // Taken in the tick it closes: paid all the same.
+
         step(&mut e, true, None, lookup);
         e.items[10] = None;
         step(&mut e, false, None, lookup);
@@ -741,7 +691,7 @@ mod tests {
         assert_eq!(e.items[0], st("minecraft:milk_bucket", 1));
         assert_eq!(e.items[12], st("minecraft:bucket", 1));
         assert_eq!(e.items[10], st("minecraft:cake", 1));
-        // The other half was paid for: taking it costs nothing.
+
         e.items[10] = None;
         step(&mut e, true, None, lookup);
         assert_eq!(e.items[0], st("minecraft:milk_bucket", 1));

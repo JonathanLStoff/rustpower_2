@@ -1,12 +1,7 @@
-//! The computer's screens: what each one syncs in its menu's 16-bit data slots, what a click or
-//! a key press asks for, and what a press does.
-
 use super::cpu::El02;
 use super::display::{Display, COLS, ROWS};
 use super::rig::Device;
 
-/// Menu button ids. A bus id switch is `BUS` + its bit; a key typed at the terminal is `KEY` +
-/// its byte.
 pub const CPU_DISK: i32 = 0;
 pub const CPU_CONSOLE: i32 = 8;
 pub const BUS: i32 = 16;
@@ -15,10 +10,8 @@ pub const HALT: i32 = 25;
 pub const RESET: i32 = 26;
 pub const KEY: i32 = 256;
 
-/// The terminal's data slots before its characters.
 pub const DISPLAY_HEAD: usize = 4;
 
-/// Boot disk id, console id, bus id, whether it runs.
 pub fn cpu_data(cpu: &El02) -> Vec<i32> {
     vec![
         i32::from(cpu.disk_id),
@@ -28,8 +21,6 @@ pub fn cpu_data(cpu: &El02) -> Vec<i32> {
     ]
 }
 
-/// The bus id and whether the bus id panel is shown; for the terminal also the cursor and the
-/// characters, two a slot.
 pub fn device_data(device: &Device, bus_view: bool) -> Vec<i32> {
     let mut data = vec![i32::from(device.address()), i32::from(bus_view)];
     if let Device::Display(d) = device {
@@ -41,7 +32,6 @@ pub fn device_data(device: &Device, bus_view: bool) -> Vec<i32> {
     data
 }
 
-/// The characters of a terminal's saved screen (hex), two a number, as `characters` reads them.
 pub fn cells(hex: &str) -> Vec<i32> {
     let digits = hex.as_bytes().as_chunks::<4>().0;
     let byte = |pair: &[u8]| {
@@ -53,8 +43,6 @@ pub fn cells(hex: &str) -> Vec<i32> {
     digits.iter().map(|four| i32::from(pair(four))).collect()
 }
 
-/// The terminal's characters from its data slots, the cursor drawn in: a set high bit shows a
-/// character inverted.
 pub fn characters(data: &[i32], blink: bool) -> Vec<u8> {
     let cells = data.get(DISPLAY_HEAD..).unwrap_or_default();
     let mut out: Vec<u8> = cells
@@ -75,12 +63,10 @@ pub fn characters(data: &[i32], blink: bool) -> Vec<u8> {
     out
 }
 
-/// The switch of a row starting at `left`, 12 apart and `wide` wide, under `x`.
 fn switch(x: f32, left: f32, wide: f32) -> Option<i32> {
     (0..8).find(|&n| (0.0..=wide).contains(&(x - left - 12.0 * n as f32)))
 }
 
-/// The button at `at` on the computer's screen.
 pub fn cpu_click(at: [f32; 2]) -> Option<i32> {
     let [x, y] = at;
     if (57.0..=89.0).contains(&y) {
@@ -100,7 +86,6 @@ pub fn cpu_click(at: [f32; 2]) -> Option<i32> {
         .find_map(|(top, id)| (top..=top + 9.0).contains(&y).then_some(id))
 }
 
-/// The switch at `at` on the bus id panel.
 pub fn bus_click(at: [f32; 2]) -> Option<i32> {
     (25.0..=41.0)
         .contains(&at[1])
@@ -108,8 +93,6 @@ pub fn bus_click(at: [f32; 2]) -> Option<i32> {
         .map(|n| BUS + n)
 }
 
-/// The terminal's byte for a key without a character, by vanilla's name for it. Shift adds 64
-/// and control 32 to the cursor keys.
 pub fn key_byte(key: &str, shift: bool, control: bool) -> Option<u8> {
     let extra = u8::from(shift) << 6 | u8::from(control) << 5;
     Some(match key.strip_prefix("key.keyboard.")? {
@@ -124,7 +107,7 @@ pub fn key_byte(key: &str, shift: bool, control: bool) -> Option<u8> {
         "home" => 132 | extra,
         "end" => 133 | extra,
         "insert" => 134 | extra,
-        // Control and a letter is that letter's control character.
+
         letter if control && letter.len() == 1 => match letter.as_bytes()[0] {
             c @ b'a'..=b'z' => c - b'a' + 1,
             _ => return None,
@@ -133,12 +116,10 @@ pub fn key_byte(key: &str, shift: bool, control: bool) -> Option<u8> {
     })
 }
 
-/// The terminal's byte for a typed character.
 pub fn char_byte(c: char) -> Option<u8> {
     u8::try_from(c).ok().filter(|b| (1..=127).contains(b))
 }
 
-/// Does what button `id` asks of `device`. False when it is none of its buttons.
 pub fn press(device: &mut Device, id: i32) -> bool {
     if let BUS..START = id {
         device.set_address(device.address() ^ 1 << (id - BUS));
@@ -187,7 +168,7 @@ mod tests {
         assert_eq!(click([90.0, 100.0]), [3, 129, 2, 1]);
         assert_eq!(click([90.0, 115.0]), [3, 129, 2, 0]);
         assert_eq!(cpu_click([50.0, 100.0]), None);
-        // A reset hands the ids to the boot loader.
+
         click([90.0, 126.0]);
         let Device::Computer(cpu) = &device else {
             unreachable!()

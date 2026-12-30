@@ -1,9 +1,3 @@
-// Red alloy, insulated and jacketed wire and the redstone tube: a connected run is powered while anything beside any
-// of its wires puts a signal into it, with no decay (spec 2.2). Each run is worked out once a
-// tick and its wires carry `powered`, which `block_signal` reads. Array cells belong to two runs,
-// back to front (`powered`) and left to right (`sides`). Bundled cable carries sixteen runs, a line for
-// each colour of insulated wire.
-
 use super::gates::input;
 use super::world::{facing, offset, opposite};
 use rp2;
@@ -15,11 +9,8 @@ use std::collections::HashSet;
 
 use crate::Game;
 
-/// The longest run one solve walks.
 const MAX_WIRES: usize = 1024;
 
-/// A wire, or one of the two runs through an array cell: the sides that run joins, 0 for a wire,
-/// `LINE` and its number for a line of a bundled cable.
 type Node = ([i32; 3], u8);
 
 const LINE: u8 = 16;
@@ -35,9 +26,6 @@ fn line((_, lane): Node) -> Option<u8> {
     (lane >= LINE).then(|| lane - LINE)
 }
 
-/// The run that a signal in `from`, a node of `kind`, is in when it enters the block at `pos`
-/// through its side `face`. `Err` for a block that is no part of one, `Ok(None)` where it does not
-/// pass: another colour, or a cell's top and bottom.
 fn run_at(
     game: &Game,
     from: Node,
@@ -71,7 +59,7 @@ fn is_on(game: &Game, (pos, lane): Node) -> bool {
 }
 
 thread_local! {
-    /// The wires already solved in the tick of this number.
+
     static SOLVED: RefCell<(i64, HashSet<Node>)> = RefCell::new((-1, HashSet::new()));
 }
 
@@ -82,7 +70,7 @@ pub fn tick(game: &mut Game, pos: [i32; 3]) {
         part(game, pos, kind);
     }
     if matches!(kind, Some(Wire::Cable(_))) {
-        // The wires it joins work out its lines.
+
     } else if kind.is_some() {
         solve(game, (pos, 0));
     } else {
@@ -91,8 +79,6 @@ pub fn tick(game: &mut Game, pos: [i32; 3]) {
     }
 }
 
-/// The engine draws a join to any wire of a kind that this one takes; one of another colour is
-/// taken off again.
 fn part(game: &mut Game, pos: [i32; 3], kind: Wire) {
     for d in Direction::ALL {
         let side = joins::named(d);
@@ -107,8 +93,6 @@ fn part(game: &mut Game, pos: [i32; 3], kind: Wire) {
     }
 }
 
-/// The property and value the wire `block` takes for its neighbour `other` towards `to`: the engine
-/// joins it to any wire, the mod only to one it passes a signal to. None for the engine to decide.
 pub fn shape(
     block: &str,
     own: impl Fn(&str) -> Option<String>,
@@ -117,7 +101,7 @@ pub fn shape(
     theirs: impl Fn(&str) -> Option<String>,
 ) -> Option<(&'static str, &'static str)> {
     if other == "rustpower_2:transformer" && block.contains("blutricity") {
-        // Its 100 V side is in front, the 10 kV one behind.
+
         let end = if block == "rustpower_2:wire_blutricity_insulated" {
             to
         } else {
@@ -131,16 +115,13 @@ pub fn shape(
     (!mine.joins(other)).then_some((joins::named(to), "false"))
 }
 
-/// Whether the block at `pos`, which lies `d` from a wire, gives it power. A solid block gives on
-/// what others put in it, but not what wires, cells and dust do: a run would hold itself on
-/// (`RedPowerLib.isSearching`).
 fn source(game: &Game, pos: [i32; 3], d: Direction) -> bool {
     let (level, host) = (game.level, &*game.host);
     if level.is_redstone_conductor(host, pos) != Some(true) {
         return game.signal(pos, d);
     }
     if level.direct_signal_to(host, pos).unwrap_or(0) == 0 {
-        // Power of its own, if any.
+
         return game.signal(pos, d);
     }
     Direction::ALL.into_iter().any(|e| {
@@ -169,18 +150,18 @@ fn solve(game: &mut Game, start: Node) {
     }
     let mut run = vec![start];
     let mut seen = HashSet::from([start]);
-    // Signal from anything but dust, and the places dust touches the run.
+
     let mut hard = false;
     let mut dust = Vec::new();
     let mut next_index = 0;
     while next_index < run.len() {
         let (at, lane) = run[next_index];
         next_index += 1;
-        // An array cell's gate drives the run across it.
+
         hard |= lane == ACROSS && game.native_block_property(at, "lit").as_deref() == Some("true");
         let back = matches!(lane, ALONG | ACROSS).then(|| facing(game, at));
         let kind = wire(game, at, &game.native_block(at)).unwrap_or(Wire::Bare);
-        // The line of an expander or transceiver this wire takes.
+
         let takes = match kind {
             Wire::Bare => None,
             Wire::Insulated(color) => Some(color),
@@ -203,7 +184,7 @@ fn solve(game: &mut Game, start: Node) {
                     let lines = super::computer::output(game, next, opposite(d));
                     hard |= takes.is_some_and(|n| lines >> n & 1 != 0);
                 }
-                // A cable takes nothing from the blocks beside it.
+
                 Err(()) if lane >= LINE => {}
                 Err(()) if block == "minecraft:redstone_wire" => dust.push((at, d)),
                 Err(()) => hard = hard || source(game, next, d),
@@ -213,8 +194,7 @@ fn solve(game: &mut Game, start: Node) {
     SOLVED.with_borrow_mut(|(_, done)| done.extend(seen));
     let was = is_on(game, start);
     let mut powered = hard || dust.iter().any(|&(at, d)| input(game, at, d));
-    // Dust the run itself powers would hold it on for ever: as vanilla's dust does, look
-    // again with the run off.
+
     if was && powered && !hard {
         show(game, &run, false);
         powered = dust.iter().any(|&(at, d)| input(game, at, d));
@@ -222,12 +202,11 @@ fn solve(game: &mut Game, start: Node) {
     show(game, &run, powered);
 }
 
-/// Shows the run on or off where that changes, and tells the neighbours.
 fn show(game: &mut Game, run: &[Node], powered: bool) {
     let changed: Vec<Node> = run
         .iter()
         .copied()
-        // A cable does not show what its lines carry.
+
         .filter(|&node| line(node).is_none() && is_on(game, node) != powered)
         .collect();
     for &(at, lane) in &changed {

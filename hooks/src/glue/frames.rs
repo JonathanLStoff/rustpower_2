@@ -1,7 +1,3 @@
-// The frame motor: on a redstone pulse, with 60 V or more, the frame in front of it and what
-// sticks to it moves one block, a quarter turn clockwise of the motor's front (up or down for
-// a motor facing them: east). The domain's solver picks the blocks.
-
 use super::power::{conductor, exchange, put_conductor};
 use super::world::{facing, is_air, offset, powered};
 use rp2;
@@ -19,7 +15,6 @@ fn is_frame(block: &str) -> bool {
     )
 }
 
-/// The solver's view. It counts heights from 0, so `y` is shifted by the world's floor.
 struct View<'a, 'b> {
     game: &'a Game<'b>,
     floor: i32,
@@ -68,7 +63,6 @@ impl FrameWorld for View<'_, '_> {
     }
 }
 
-/// The frame solver's side numbers: down, up, north, south, west, east.
 fn side(d: Direction) -> i32 {
     match d {
         Direction::Down => 0,
@@ -90,7 +84,6 @@ fn travel(front: Direction) -> Direction {
     }
 }
 
-/// Moves the frame in front of the motor one block; the number of blocks moved.
 fn shift(game: &mut Game, motor: [i32; 3], front: Direction) -> Option<usize> {
     let floor = game.native_world_height().0;
     let first = offset(motor, front);
@@ -111,7 +104,7 @@ fn shift(game: &mut Game, motor: [i32; 3], front: Direction) -> Option<usize> {
         }
         blocks.into_iter().map(|c| view.pos(c)).collect()
     };
-    // Read everything, clear the old places, then set it all down with its saved data.
+
     let level = game.level;
     let lifted: Vec<_> = moving
         .iter()
@@ -128,7 +121,7 @@ fn shift(game: &mut Game, motor: [i32; 3], front: Direction) -> Option<usize> {
     name.insert("Name".into(), mod_api::Tag::String("minecraft:air".into()));
     let air = game.host.block_state_from_nbt(&name)?;
     for &(p, ..) in &lifted {
-        // The entity goes first, so no container spills.
+
         level.remove_block_entity(game.host, p);
         let _ = level.set_block(game.host, p, air, mod_api::BlockUpdateFlags::CLIENTS);
     }
@@ -161,7 +154,7 @@ pub fn motor(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     if on && !was && own.voltage >= 60.0 {
         let front = facing(game, pos);
         if let Some(n) = shift(game, pos, front) {
-            // 100 + 10 per block moved, for each of the move's 16 ticks (spec 2.6).
+
             own.draw_power(16.0 * (100.0 + 10.0 * n as f64));
         }
     }

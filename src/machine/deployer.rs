@@ -1,24 +1,16 @@
-//! Deployer (`rustpower_2:deployer`): port of `TileDeploy` and `TileDeployBase`.
-//!
-//! Pure logic. On a redstone rising edge the deployer tries each of its nine slots in order,
-//! right-clicking the held stack on the block in front with a fake player; the first slot
-//! whose use succeeds ends the pulse. The engine layer supplies that use as a callback.
-
 use super::base::MachineFlags;
 use crate::ItemStack;
 use rekkit_core::side::Direction;
 use serde::{Deserialize, Serialize};
 
-/// Number of inventory slots (`k_()`).
 pub const DEPLOYER_SLOTS: usize = 9;
-/// Per-slot stack limit (`c()`).
+
 pub const DEPLOYER_STACK_LIMIT: u32 = 64;
-/// Ticks the active flag stays up after an unpowered neighbour update.
+
 pub const DEPLOY_RESET_DELAY: u32 = 5;
-/// Distance the fake player's look vector is scaled by when hitting entities.
+
 pub const ENTITY_REACH: f64 = 2.5;
 
-/// `TileDeploy`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TileDeployer {
     pub rotation: Direction,
@@ -37,12 +29,10 @@ impl TileDeployer {
         }
     }
 
-    /// The side the deployer acts on (`Rotation ^ 1`).
     pub fn front(&self) -> Direction {
         self.rotation.opposite()
     }
 
-    /// `getSizeInventorySide`: nothing is exposed on the front face, nine slots elsewhere.
     pub fn inventory_size_for_side(&self, side: Direction) -> usize {
         if side.opposite() == self.rotation {
             0
@@ -51,7 +41,6 @@ impl TileDeployer {
         }
     }
 
-    /// `a(int, int)`: take up to `n` items out of a slot.
     pub fn take(&mut self, slot: usize, n: u32) -> Option<ItemStack> {
         let stack = self.contents.get_mut(slot)?.as_mut()?;
         if stack.count <= n {
@@ -63,7 +52,6 @@ impl TileDeployer {
         Some(out)
     }
 
-    /// `a(int, ItemStack)`: set a slot, clamping the stack to the limit.
     pub fn set(&mut self, slot: usize, stack: Option<ItemStack>) {
         if let Some(cell) = self.contents.get_mut(slot) {
             *cell = stack.map(|mut s| {
@@ -73,7 +61,6 @@ impl TileDeployer {
         }
     }
 
-    /// `onBlockRemoval`: the contents that drop into the world.
     pub fn take_all_for_drop(&mut self) -> Vec<ItemStack> {
         self.contents
             .iter_mut()
@@ -82,9 +69,6 @@ impl TileDeployer {
             .collect()
     }
 
-    /// `enableTowards`: try each non-empty slot in order; `use_item(slot, stack)` performs the
-    /// fake-player use (and may change the stack) and returns whether it did something.
-    /// Returns true if a slot was used.
     pub fn enable_towards(
         &mut self,
         use_item: &mut dyn FnMut(usize, &mut ItemStack) -> bool,
@@ -102,8 +86,6 @@ impl TileDeployer {
         false
     }
 
-    /// `onBlockNeighborChange`. Returns true when the engine must update the block (active
-    /// flag raised) after `use_item` ran.
     pub fn on_neighbor_change(
         &mut self,
         powered: bool,
@@ -123,7 +105,6 @@ impl TileDeployer {
         }
     }
 
-    /// `onTileTick`: the pulse ends.
     pub fn on_tile_tick(&mut self) {
         self.scheduled_tick = None;
         self.flags.active = false;

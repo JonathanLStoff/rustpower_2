@@ -1,32 +1,3 @@
-//! RustPower 2 (`rustpower_2`) Rust domain crate and `HorizonNativeMod` implementation (`NATIVE_HOOKS_API = 40`).
-//!
-//! Implements all core subsystems specified in `planning/mods/rustpower_2.md`:
-//! - **Microblocks (§2.1)**: 1/8th fractional slabs, panels, covers, hollow variants, strips, corners,
-//!   structural poles, handsaw cutting rules, 27-subvoxel occupancy bitmasks, and occlusion masking.
-//! - **Wiring (§2.2)**: Red Alloy Wire (0..=255 internal signal, lossless over 256 blocks, mapped via
-//!   `strength / 17`), 16-color Insulated Wire with no cross-color crosstalk, 16-channel Bundled Cable
-//!   (`rekkit_core::frequency::BundledSignal`), and Blutricity Bluewire (0.01 Ω/block).
-//! - **Integrated Logic Gates (§2.3)**: Complete 20+ logic tile state machines (Inverter, AND, OR, NAND,
-//!   NOR, XOR, XNOR, Buffer, Multiplexer, Repeater with schedule table, Timer, Counter, Sequencer,
-//!   Pulse Former, Toggle Latch, RS Latch, Transparent Latch, State Cell, Synchronizer, Light Sensor,
-//!   Randomizer, Null/Invert/Non-Invert array cells, and 16-channel Bus Transceiver).
-//! - **Pneumatic Tubes & Item Logistics (§2.4)**: Zero-drop backpressure routing, Dijkstra shortest-path
-//!   pathfinding with +2 hop weight, +1 turn penalty, 1,000,000 Restrictor Tube weight, 16-color filtering,
-//!   and 16.0 blocks/tick Magtubes with 100 W-t/item Blutricity Accelerators.
-//! - **Blutricity Power Grid (§2.5)**: 100V DC nominal, 60V threshold, 120V safe peak, 0.01 Ω conductor
-//!   resistance, 0.07 inductive scaling dynamic transfer step, Solar Panel (2.0 A), Thermopile
-//!   (0.005 A * min(Thot, Tcold) with thermal shock hazard), Wind Turbine (sails wear, brakes),
-//!   Battery Box (6,000 storage units, 90V charge / 80V discharge), and 100x Transformer.
-//! - **Frame Automation & Structural Movement (§2.6)**: Contiguous support frame BFS solver (up to
-//!   1,000 blocks), negative hardness bedrock rejection, obsidian movement, 16-tick translation,
-//!   and 100 + 10*LinkSize W-t power consumption.
-//! - **Control 6502 Computing Subsystem (§2.7)**: MOS 6502/65C816 microprocessor emulator, 8 KB onboard RAM
-//!   expandable to 64 KB, 1,000 cycles/tick slice with 100,000 burst cap, 80x50 ASCII terminal with
-//!   hardware blitter, 256 KB floppy disk drive (2048 sectors of 128 bytes), and 16-channel Bundled Cable
-//!   I/O Expander MMIO registers.
-//! - **Alloy Furnace (§3.1 & §7.1)**: 11-slot state machine with solid fuel and Blulectric operation,
-//!   supporting Red Alloy, Blue Alloy, Brass, Tinplate, Silicon Boule, Doped Wafers, and metal recycling.
-
 pub use rekkit_core::energy::BlutricityNode;
 pub use rekkit_core::frequency::{BundledSignal, DyeColor};
 pub use rekkit_core::grid::{BlockPos, GridGraph, GridNode};
@@ -84,7 +55,6 @@ use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
 
 pub const MOD_ID: &str = "rustpower_2";
 
-/// All 113 canonical block IDs declared in `planning/mods/rustpower_2.md` §6.1.
 pub const BLOCK_IDS: [&str; 115] = [
     "rustpower_2:alloy_furnace",
     "rustpower_2:project_table",
@@ -203,7 +173,6 @@ pub const BLOCK_IDS: [&str; 115] = [
     "rustpower_2:blulectric_engine",
 ];
 
-/// All 88 canonical item IDs declared in `planning/mods/rustpower_2.md` §6.2.
 pub const ITEM_IDS: [&str; 128] = [
     "rustpower_2:lumar",
     "rustpower_2:orange_lumar",
@@ -335,59 +304,54 @@ pub const ITEM_IDS: [&str; 128] = [
     "rustpower_2:brass_gear",
 ];
 
-// ============================================================================
-// 2.1 Microblocks & Sub-Voxel System
-// ============================================================================
-
-/// 1/8th fractional microblock thickness and form hierarchy (`planning/mods/rustpower_2.md` §2.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum MicroblockKind {
-    /// 4/8th = 1/2 block.
+
     Slab,
-    /// 2/8th = 1/4 block.
+
     Panel,
-    /// 1/8th block.
+
     Cover,
-    /// 3/8th block.
+
     TripleCover,
-    /// 5/8th block.
+
     CoverSlab,
-    /// 6/8th block.
+
     TriplePanel,
-    /// 7/8th block.
+
     Anticover,
-    /// 4/8th hollow slab with center cutout for wires/tubes.
+
     HollowSlab,
-    /// 2/8th hollow panel with center cutout.
+
     HollowPanel,
-    /// 1/8th hollow cover with center cutout.
+
     HollowCover,
-    /// 3/8th hollow triple cover.
+
     HollowTripleCover,
-    /// 5/8th hollow cover slab.
+
     HollowCoverSlab,
-    /// 6/8th hollow triple panel.
+
     HollowTriplePanel,
-    /// 7/8th hollow anticover.
+
     HollowAnticover,
-    /// 1/2 x 1/8 x 1 strip.
+
     StripSlab,
-    /// 1/4 x 1/8 x 1 strip.
+
     StripPanel,
-    /// 1/8 x 1/8 x 1 corner strip.
+
     CornerStrip,
-    /// 1/8 x 1/8 x 1/8 corner vertex.
+
     Corner,
-    /// 1/8th centered column along an axis (`rppole1`).
+
     Post,
-    /// 1/4th centered column along an axis (`rppole2`).
+
     Pillar,
-    /// 1/2th centered column along an axis (`rppole3`).
+
     Column,
 }
 
 impl MicroblockKind {
-    /// Thickness in eighths of a block (`1..=7`).
+
     pub const fn thickness_eighths(self) -> u8 {
         match self {
             Self::Cover | Self::HollowCover | Self::CornerStrip | Self::Corner | Self::Post => 1,
@@ -400,7 +364,6 @@ impl MicroblockKind {
         }
     }
 
-    /// Whether a central wire, cable, or tube can pass through this face microblock.
     pub const fn is_hollow(self) -> bool {
         matches!(
             self,
@@ -414,8 +377,6 @@ impl MicroblockKind {
         )
     }
 
-    /// Handsaw cutting progression (`planning/mods/rustpower_2.md` §2.1):
-    /// Vertical cut: `Slab -> Panel -> Cover -> CornerStrip -> Corner`.
     pub const fn slice_with_handsaw(self) -> Option<(Self, u32)> {
         match self {
             Self::Slab => Some((Self::Panel, 2)),
@@ -438,7 +399,6 @@ impl MicroblockKind {
         }
     }
 
-    /// Vertical cut (saw above or below material): Halves thickness.
     pub const fn cut_vertical(self) -> Option<(Self, u32)> {
         match self {
             Self::Slab => Some((Self::Panel, 2)),
@@ -449,7 +409,6 @@ impl MicroblockKind {
         }
     }
 
-    /// Horizontal cut (saw beside material): Slices slice into strips, and strips into corners.
     pub const fn cut_horizontal(self) -> Option<(Self, u32)> {
         match self {
             Self::Slab => Some((Self::StripSlab, 2)),
@@ -463,7 +422,6 @@ impl MicroblockKind {
     }
 }
 
-/// Saws have sharpness ratings: Iron Handsaw = 0, Ruby/Sapphire/Green Sapphire = 1, Diamond Handsaw = 2.
 pub fn handsaw_sharpness(handsaw_id: &str) -> Option<u32> {
     if handsaw_id.contains("iron") || handsaw_id == "rustpower_2:handsaw" {
         Some(0)
@@ -479,7 +437,6 @@ pub fn handsaw_sharpness(handsaw_id: &str) -> Option<u32> {
     }
 }
 
-/// Check if handsaw sharpness can cut a material with given hardness.
 pub const fn can_handsaw_cut(hardness: f32, sharpness: u32) -> bool {
     match sharpness {
         0 => hardness <= 2.0,
@@ -488,7 +445,6 @@ pub const fn can_handsaw_cut(hardness: f32, sharpness: u32) -> bool {
     }
 }
 
-/// Combine smaller microblock slices back into larger ones (§2.1: 2 covers -> panel, 2 panels -> slab, 2 slabs -> block).
 pub const fn recombine_microblocks(a: MicroblockKind, b: MicroblockKind) -> Option<MicroblockKind> {
     match (a, b) {
         (MicroblockKind::Cover, MicroblockKind::Cover) => Some(MicroblockKind::Panel),
@@ -500,8 +456,6 @@ pub const fn recombine_microblocks(a: MicroblockKind, b: MicroblockKind) -> Opti
     }
 }
 
-/// Multi-part sub-voxel block space holding up to 6 face plates, 12 edge strips, 8 vertex corners,
-/// and a central wire, cable, or tube (`planning/mods/rustpower_2.md` §2.1 & §9.1).
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MicroblockVoxel {
     pub face_parts: [Option<MicroblockKind>; 6],
@@ -515,8 +469,6 @@ impl MicroblockVoxel {
         Self::default()
     }
 
-    /// Place a microblock slice onto face `dir`.
-    /// Rejects if the face is already occupied or combined opposing thickness exceeds 8/8ths.
     pub fn place_on_face(&mut self, dir: Direction, kind: MicroblockKind) -> bool {
         let idx = dir as usize;
         let opp = dir.opposite() as usize;
@@ -528,7 +480,6 @@ impl MicroblockVoxel {
         true
     }
 
-    /// Place an edge strip at index `0..12`.
     pub fn place_edge(&mut self, edge_idx: usize, kind: MicroblockKind) -> bool {
         if edge_idx >= 12 || self.edge_parts[edge_idx].is_some() {
             return false;
@@ -537,7 +488,6 @@ impl MicroblockVoxel {
         true
     }
 
-    /// Place a corner vertex piece at index `0..8`.
     pub fn place_corner(&mut self, corner_idx: usize, kind: MicroblockKind) -> bool {
         if corner_idx >= 8 || self.corner_parts[corner_idx].is_some() {
             return false;
@@ -546,8 +496,6 @@ impl MicroblockVoxel {
         true
     }
 
-    /// True if an internal wire, cable, or pneumatic tube can connect through `dir`.
-    /// Uncovered faces and hollow covers permit connection; solid covers seal the face.
     pub fn allows_center_connection(&self, dir: Direction) -> bool {
         match self.face_parts[dir as usize] {
             None => true,
@@ -555,7 +503,6 @@ impl MicroblockVoxel {
         }
     }
 
-    /// 27-bit sub-voxel occupancy bitmask (§9.1: 6 faces, 12 edges, 8 corners, 1 center).
     pub fn occupancy_mask(&self) -> u32 {
         let mut mask = 0u32;
         for (i, face) in self.face_parts.iter().enumerate() {
@@ -580,11 +527,6 @@ impl MicroblockVoxel {
     }
 }
 
-// ============================================================================
-// 2.2 Wiring System
-// ============================================================================
-
-/// Wire type classification for crosstalk and connection rules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum WireKind {
     RedAlloy,
@@ -595,8 +537,7 @@ pub enum WireKind {
 }
 
 impl WireKind {
-    /// Connection rule: bare Red Alloy connects to bare and any insulated color.
-    /// Insulated wire connects only to bare Red Alloy or identical dye color (§2.2).
+
     pub fn can_connect_to(self, other: Self) -> bool {
         match (self, other) {
             (Self::RedAlloy, Self::RedAlloy) => true,
@@ -610,8 +551,6 @@ impl WireKind {
     }
 }
 
-/// Compute Red Alloy Wire internal signal (`0..=255`) at `distance` blocks from a source.
-/// Maintained for test compatibility.
 pub const fn red_alloy_signal_at_distance(source_strength: u8, distance: u32) -> u8 {
     if source_strength == 0 || distance >= 256 {
         0
@@ -620,7 +559,6 @@ pub const fn red_alloy_signal_at_distance(source_strength: u8, distance: u32) ->
     }
 }
 
-/// Lossless signal propagation over up to 256 blocks (`planning/mods/rustpower_2.md` §2.2).
 pub const fn red_alloy_signal_lossless(source_strength: u8, distance: u32) -> u8 {
     if distance < 256 {
         source_strength
@@ -629,22 +567,14 @@ pub const fn red_alloy_signal_lossless(source_strength: u8, distance: u32) -> u8
     }
 }
 
-/// Map a Red Alloy internal signal (`0..=255`) to a standard vanilla redstone level (`0..=15`)
-/// using the exact spec formula: `strength / 17` (§2.2).
 pub const fn red_alloy_to_vanilla(strength: u8) -> u8 {
     strength / 17
 }
 
-/// Map internal signal (`0..=255`) to vanilla redstone (`0..=15`) using spec formula: `internal / 17` (§2.2).
 pub const fn internal_to_vanilla_redstone(internal: u8) -> i32 {
     (internal / 17) as i32
 }
 
-// ============================================================================
-// 2.3 Integrated Logic Tiles (All 20+ Subtypes)
-// ============================================================================
-
-/// All 20+ RustPower 2 integrated logic gate tiles (`planning/mods/rustpower_2.md` §2.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum LogicGateKind {
     Inverter,
@@ -674,38 +604,36 @@ pub enum LogicGateKind {
     BusTransceiver,
 }
 
-/// Repeater configurable delay schedule table in redstone ticks (`tickSchedule`, §2.3).
 pub const REPEATER_SCHEDULE: [u32; 9] = [2, 4, 6, 8, 16, 32, 64, 128, 256];
 
-/// Complete state machine for RustPower 2 Logic Gates.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LogicGateState {
     pub kind: LogicGateKind,
     pub facing: Direction,
-    /// Configured delay or timer interval in ticks (Timer minimum: `4` ticks = `0.2s`).
+
     pub interval_ticks: u32,
     pub elapsed_ticks: u32,
-    /// Counter current value and configured maximum.
+
     pub count: u32,
     pub max_count: u32,
     pub increment_step: u32,
     pub decrement_step: u32,
-    /// Timer pulse ticks remaining (spec §2.3: 2-tick output pulse).
+
     pub pulse_ticks: u32,
-    /// Internal latch/flip-flop/sequencer step (`0..4`).
+
     pub latch_state: u8,
-    /// Previous input mask `[left, back, right]` for rising-edge detection.
+
     pub prev_inputs: [bool; 3],
-    /// Ambient light level (`0..=15`) for `LightSensor`.
+
     pub ambient_light: u8,
-    /// Current output signal (`0..=15`).
+
     pub output_level: i32,
-    /// Randomizer RNG seed.
+
     pub rng_seed: u64,
 }
 
 impl LogicGateState {
-    /// Minimum Timer period: 0.2 seconds = 4 server ticks (at 20 TPS).
+
     pub const MIN_TIMER_TICKS: u32 = 4;
 
     pub fn new(kind: LogicGateKind) -> Self {
@@ -738,8 +666,6 @@ impl LogicGateState {
         }
     }
 
-    /// Advance the logic gate by 1 server tick with inputs `[left, back, right]`.
-    /// Returns the updated redstone output level (`0..=15`).
     pub fn step_tick(&mut self, inputs: [bool; 3]) -> i32 {
         let [left, back, right] = inputs;
         let rising_left = left && !self.prev_inputs[0];
@@ -773,7 +699,7 @@ impl LogicGateState {
             }
             LogicGateKind::Timer => {
                 if back || left || right {
-                    // Paused while reset/inhibit input is high
+
                     self.pulse_ticks = 0;
                     false
                 } else {
@@ -890,7 +816,6 @@ impl LogicGateState {
     }
 }
 
-/// 16-channel bidirectional Bundled Cable Bus Transceiver state (`TileLogicAdv` sub 0).
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BusTransceiverState {
     pub side_a: BundledSignal,
@@ -914,19 +839,13 @@ impl BusTransceiverState {
     }
 }
 
-// ============================================================================
-// 2.4 Pneumatic Tubes & Item Logistics
-// ============================================================================
-
-/// Traversal weights and speeds for Pneumatic Tubes (§2.4).
 pub const PNEUMATIC_HOP_WEIGHT: u32 = 2;
 pub const PNEUMATIC_TURN_WEIGHT: u32 = 1;
 pub const RESTRICTOR_TUBE_WEIGHT: u32 = 1_000_000;
-pub const STANDARD_TUBE_SPEED: f32 = 3.0; // blocks/second
-pub const MAGTUBE_SPEED: f32 = 16.0; // blocks/tick (320 blocks/sec)
-pub const ACCELERATOR_POWER_PER_ITEM: f64 = 100.0; // W-t per item stack count
+pub const STANDARD_TUBE_SPEED: f32 = 3.0;
+pub const MAGTUBE_SPEED: f32 = 16.0;
+pub const ACCELERATOR_POWER_PER_ITEM: f64 = 100.0;
 
-/// In-flight item payload moving through the pneumatic tube network.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TubePayload {
     pub item: ItemStack,
@@ -949,8 +868,6 @@ impl TubePayload {
         }
     }
 
-    /// Advance traversal progress along the computed path.
-    /// Returns `true` when the item arrives at the destination.
     pub fn advance(&mut self, is_magtube: bool) -> bool {
         self.in_magtube = is_magtube;
         let speed = if is_magtube {
@@ -970,11 +887,6 @@ impl TubePayload {
     }
 }
 
-/// Dijkstra shortest-path pathfinding across pneumatic tubes adhering strictly to §2.4:
-/// - Hop weight: +2 per block hop
-/// - Turn weight: +1 when deviating from entry direction
-/// - Restrictor Tube weight: +1,000,000
-/// - Strict 16-color filtering: tagged items only enter matching or unpainted tubes.
 pub fn find_tube_route(
     graph: &GridGraph,
     start: BlockPos,
@@ -1054,13 +966,12 @@ pub fn find_tube_route(
                 continue;
             }
 
-            // Hop weight (+2 for standard, +1,000,000 for restrictor tube)
             let base_w = if next_node.weight >= RESTRICTOR_TUBE_WEIGHT {
                 RESTRICTOR_TUBE_WEIGHT
             } else {
                 PNEUMATIC_HOP_WEIGHT
             };
-            // Turn penalty: +1 if deviating from straight line
+
             let turn_penalty = match incoming_dir {
                 Some(prev_dir) if prev_dir != dir => PNEUMATIC_TURN_WEIGHT,
                 _ => 0,
@@ -1082,21 +993,16 @@ pub fn find_tube_route(
     None
 }
 
-// ============================================================================
-// 2.5 Blutricity Power Grid
-// ============================================================================
-
 pub const BLUTRICITY_NOMINAL_VOLTAGE: f64 = 100.0;
 pub const BLUTRICITY_MIN_VOLTAGE: f64 = 60.0;
 pub const BLUTRICITY_MAX_SAFE_VOLTAGE: f64 = 120.0;
 pub const BLUTRICITY_WIND_MAX_VOLTAGE: f64 = 130.0;
 pub const BLUTRICITY_CONDUCTOR_RESISTANCE: f64 = 0.01;
 pub const BLUTRICITY_INDUCTIVE_SCALE: f64 = 0.07;
-/// How long a tick's current flows, in seconds.
+
 const TICK_SECONDS: f64 = 0.05;
 pub const BLUTRICITY_COND_PARALLEL: f64 = 0.5;
 
-/// Full dynamic RLC Blutricity conductor matching `BluePowerConductor` (§2.5).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BluePowerConductor {
     pub voltage: f64,
@@ -1104,26 +1010,22 @@ pub struct BluePowerConductor {
     pub current: f64,
     pub resistance: f64,
     pub capacitance: f64,
-    /// The current in the link to the neighbour below, north and west (`currents`): the inductive
-    /// part, kept from tick to tick.
+
     #[serde(default)]
     pub links: [f64; 3],
-    /// All that went in and out since the last reading (`It1`).
+
     #[serde(default)]
     pub passed: f64,
-    /// Charge the links moved this tick, which counts from the next one on (`Icap`). Without the
-    /// wait a line of wires swept in order would feed its own swings.
+
     #[serde(default)]
     pub moving: f64,
-    /// The tick `moving` was last settled in (`lastTick`).
+
     #[serde(default)]
     pub settled: u16,
 }
 
-/// A 10 kV wire's capacitance as the 100 V side of a transformer sees it: 1/800 F at a hundred
-/// times the voltage.
 pub const HIGH_WIRE_CAPACITANCE: f64 = 12.5;
-/// A blue alloy wire's capacitance (`TileBluewire.getInvCap` 8).
+
 pub const BLUE_WIRE_CAPACITANCE: f64 = 0.125;
 
 impl Default for BluePowerConductor {
@@ -1147,8 +1049,6 @@ impl BluePowerConductor {
         }
     }
 
-    /// The first look at it in tick `now` (`getVoltage`, `computeVoltage`): takes in what the links
-    /// moved in the last one, and reads the meter, half of all that passed.
     pub fn settle(&mut self, now: i64) {
         let now = (now & 0xffff) as u16;
         if self.settled != now {
@@ -1159,14 +1059,10 @@ impl BluePowerConductor {
         }
     }
 
-    /// What it can still give this tick.
     fn spare(&self) -> f64 {
         (self.charge + self.moving.min(0.0)).max(0.0)
     }
 
-    /// One tick of link `n` to `other` (`iterate`). A 10 kV one is worked out in 100 V terms, at a
-    /// hundredth of the voltage and a hundred times the current, as transformers join them. Both
-    /// ends must have been settled.
     pub fn link(&mut self, n: usize, other: &mut Self, high: bool) {
         let (r, inductive, parallel) = if high {
             (2.0 / 1e4, 7e-4 * 1e4, 0.005 * 1e4)
@@ -1180,7 +1076,7 @@ impl BluePowerConductor {
         let v = self.voltage - other.voltage;
         let flow = self.links[n] + v * parallel;
         self.links[n] += (v - self.links[n] * r) * inductive;
-        // Neither end gives more than it holds.
+
         let moved = (TICK_SECONDS * flow).clamp(-other.spare(), self.spare());
         if moved != TICK_SECONDS * flow {
             self.links[n] = 0.0;
@@ -1201,8 +1097,6 @@ impl BluePowerConductor {
         self.voltage = self.charge / self.capacitance;
     }
 
-    /// `i_in` amperes for one tick (`applyDirect`, `computeVoltage`): 0.05 s of them is what the
-    /// capacitor takes.
     pub fn apply_direct(&mut self, i_in: f64) {
         self.add_charge(TICK_SECONDS * i_in);
         self.passed += i_in.abs();
@@ -1227,11 +1121,6 @@ impl BluePowerConductor {
         self.apply_direct(20.0 * t / inv_cap);
     }
 
-    /// Dynamic transfer step between two conductors (`BluePowerConductor.iterate()`, §2.5):
-    /// R = R1 + R2,   V = V1 - V2
-    /// I_flow = I + V * 0.5
-    /// I_next = I + (V - I * R) * 0.07
-    /// Apply -I_flow to local node, +I_flow to neighbor node, for one tick.
     pub fn step_iterate(&mut self, other: &mut Self) -> f64 {
         let r = self.resistance + other.resistance;
         let v = self.voltage - other.voltage;
@@ -1245,7 +1134,6 @@ impl BluePowerConductor {
     }
 }
 
-/// Solar Panel Blutricity generator: generates 2.0 A when V <= 100V, daytime, sees sky, no storm (§2.5).
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SolarPanelState {
     pub conductor: BluePowerConductor,
@@ -1268,7 +1156,6 @@ impl SolarPanelState {
     }
 }
 
-/// What a solar panel reads from the world each tick: sky light above it, time of day, weather.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SolarEnvironment {
     pub sky_light: u8,
@@ -1278,27 +1165,26 @@ pub struct SolarEnvironment {
 }
 
 impl SolarEnvironment {
-    /// Open sky: full sky light at the block above (`canBlockSeeSky`).
+
     pub fn sees_sky(&self) -> bool {
         self.sky_light >= 15
     }
-    /// Daytime: ticks 0..12000 of the 24000-tick day.
+
     pub fn is_day(&self) -> bool {
         self.day_time.rem_euclid(24000) < 12000
     }
-    /// Any rain or thunder counts as a storm.
+
     pub fn is_storm(&self) -> bool {
         self.rain > 0.2 || self.thunder > 0.2
     }
 }
 
 impl SolarPanelState {
-    /// Tick against world readings.
+
     pub fn tick_env(&mut self, env: &SolarEnvironment) -> f64 {
         self.tick(env.sees_sky(), env.is_day(), env.is_storm())
     }
 
-    /// Restore from a block entity's saved strings (chunk reload).
     pub fn load(nbt: &HashMap<String, String>) -> Self {
         let mut s = Self::new();
         let get = |k: &str| nbt.get(k).and_then(|v| v.parse::<f64>().ok());
@@ -1308,14 +1194,12 @@ impl SolarPanelState {
         s
     }
 
-    /// Save into a block entity's strings.
     pub fn save(&self, nbt: &mut HashMap<String, String>) {
         nbt.insert("charge".into(), self.conductor.charge.to_string());
         nbt.insert("current".into(), self.conductor.current.to_string());
     }
 }
 
-/// Thermopile Blutricity generator: scans 6 faces, generates `0.005 * min(T_hot, T_cold) A` (§2.5).
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ThermopileState {
     pub conductor: BluePowerConductor,
@@ -1334,9 +1218,6 @@ impl ThermopileState {
         }
     }
 
-    /// Heat (`up`, `down`) contributed by one neighbouring block (`TileThermopile.updateTemps`).
-    /// Air counts +1 in the Nether and -1 elsewhere; snow layer -50; snow block and ice -100;
-    /// water -25; lava +100; torch +5; fire +3; burning furnace +25.
     pub fn block_heat(block_id: &str, nether: bool) -> (i32, i32) {
         let id = block_id.strip_prefix("minecraft:").unwrap_or(block_id);
         match id {
@@ -1358,13 +1239,11 @@ impl ThermopileState {
         }
     }
 
-    /// Signed rating of a block (hot positive, cold negative), Overworld air as in the original.
     pub fn block_temperature(block_id: &str) -> i32 {
         let (up, down) = Self::block_heat(block_id, false);
         up - down
     }
 
-    /// Re-scan the six neighbours: new `(t_hot, t_cold)`.
     pub fn scan(neighbors: &[&str; 6], nether: bool) -> (i32, i32) {
         neighbors.iter().fold((0, 0), |(u, d), id| {
             let (a, b) = Self::block_heat(id, nether);
@@ -1372,21 +1251,14 @@ impl ThermopileState {
         })
     }
 
-    /// Whether lava (with the old temps) may turn to obsidian/stone: needs hot >= 100, cold >= 200.
     pub fn lava_cools(&self) -> bool {
         self.t_hot >= 100 && self.t_cold >= 200
     }
 
-    /// Whether the old temps allow melting snow/ice/water: hot >= 100.
     pub fn melts_neighbors(&self) -> bool {
         self.t_hot >= 100
     }
 
-    /// One game tick. While voltage <= 100 V the counter advances and, past 20, the neighbours are
-    /// rescanned (`neighbors`/`nether` are only read then, via the closure); generation is
-    /// `0.005 * min(hot, cold)` from the temps held before the rescan. Returns
-    /// `(current, rescanned)`; world effects of a rescan use `lava_cools`/`melts_neighbors`
-    /// evaluated by the caller before the call via `will_rescan`.
     pub fn tick(&mut self, scan: impl FnOnce() -> (i32, i32)) -> (f64, bool) {
         if self.conductor.voltage > BLUTRICITY_NOMINAL_VOLTAGE {
             return (0.0, false);
@@ -1405,12 +1277,10 @@ impl ThermopileState {
         (gen, rescanned)
     }
 
-    /// True when the next `tick` will rescan (so the caller can apply melt/cool effects first).
     pub fn will_rescan(&self) -> bool {
         self.conductor.voltage <= BLUTRICITY_NOMINAL_VOLTAGE && self.tick_counter + 1 > 20
     }
 
-    /// Restore from a block entity's saved strings (chunk reload).
     pub fn load(nbt: &HashMap<String, String>) -> Self {
         let mut s = Self::new();
         let get = |k: &str| nbt.get(k).and_then(|v| v.parse::<f64>().ok());
@@ -1429,7 +1299,6 @@ impl ThermopileState {
         s
     }
 
-    /// Save into a block entity's strings.
     pub fn save(&self, nbt: &mut HashMap<String, String>) {
         nbt.insert("charge".into(), self.conductor.charge.to_string());
         nbt.insert("current".into(), self.conductor.current.to_string());
@@ -1439,7 +1308,6 @@ impl ThermopileState {
     }
 }
 
-/// Wind Turbine Blutricity generator: applies P / 5 W per tick when V <= 130V and brakes released (§2.5).
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WindTurbineState {
     pub conductor: BluePowerConductor,
@@ -1480,29 +1348,25 @@ impl WindTurbineState {
 
 pub const BT_BATTERY_EMPTY_ID: &str = "rustpower_2:battery_empty";
 pub const BT_BATTERY_POWERED_ID: &str = "rustpower_2:battery_powered";
-/// Whether `id` is a charged BT Battery;.
+
 pub fn is_bt_battery(id: &str) -> bool {
     id == BT_BATTERY_POWERED_ID
 }
-/// What takes charge from a battery or the bench (`IChargeable`); a battery itself does not.
+
 pub fn is_chargeable(id: &str) -> bool {
     id == "rustpower_2:sonic_screwdriver"
 }
-/// BT Battery durability (`ItemBattery`: `setMaxDamage(1500)`, stack size 1); damage 1 is full.
+
 pub const BT_BATTERY_MAX_DAMAGE: u16 = 1500;
-/// Largest charge moved per use or tick.
+
 pub const BT_BATTERY_RATE: u16 = 25;
 
-/// A powered BT Battery stack at the given damage.
 pub fn bt_battery_powered(damage: u16) -> ItemStack {
     let mut s = ItemStack::new(BT_BATTERY_POWERED_ID, 1).with_max_stack(1);
     s.damage = damage;
     s
 }
 
-/// Right-click use of a powered BT Battery (`ItemBattery.onItemRightClick`): the first hotbar
-/// chargeable item (damage > 1, `is_chargeable`) takes up to 25 units. Returns the battery
-/// afterwards; an exhausted battery becomes an empty BT Battery.
 pub fn use_bt_battery(
     battery: ItemStack,
     hotbar: &mut [Option<ItemStack>],
@@ -1527,8 +1391,6 @@ pub fn use_bt_battery(
     battery
 }
 
-/// Battery Box storage unit: stores 6,000 units (~1,200,000 W-t).
-/// Charges when V > 90V; discharges when V < 80V and not redstone powered (§2.5).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BatteryBoxState {
     pub conductor: BluePowerConductor,
@@ -1556,10 +1418,6 @@ impl BatteryBoxState {
         }
     }
 
-    /// Item-slot transfer of `TileBatteryBox.g()`: slot 0 charges a BT battery from the box
-    /// (an empty battery becomes a powered one at damage 1500 first), slot 1 drains a powered
-    /// battery into the box (it turns into an empty battery when fully spent). A battery's
-    /// damage is its discharge: 1 is full, 1500 is empty.
     pub fn tick_slots(&mut self) {
         let max = BT_BATTERY_MAX_DAMAGE as f64;
         if self.stored_units >= 1.0 {
@@ -1613,7 +1471,6 @@ impl BatteryBoxState {
     }
 }
 
-/// Transformer: steps voltage 100x between 100V low-voltage network and 10,000V line (§2.5).
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TransformerState {
     pub low_voltage_conductor: BluePowerConductor,
@@ -1636,15 +1493,8 @@ impl TransformerState {
     }
 }
 
-// ============================================================================
-// 2.6 Frame Automation & Structural Movement
-// ============================================================================
-
-/// Maximum blocks a Frame Motor may translate in a single pulse (`planning/mods/rustpower_2.md` §2.6).
 pub const MAX_FRAME_BLOCKS: usize = 1000;
 
-/// Contiguous support frame BFS solver: validates link size <= 1,000, rejects negative hardness
-/// (bedrock/end portal), permits obsidian (hardness 50.0F), and checks destination volume clearance.
 pub fn plan_frame_translation<F>(
     start_frame: BlockPos,
     move_dir: Direction,
@@ -1668,7 +1518,7 @@ where
         if block_id == "minecraft:bedrock" || block_id == "minecraft:end_portal_frame" {
             return Err("bedrock is immovable");
         }
-        // Frame blocks latch onto all 6 adjacent non-air neighbors
+
         if block_id == "rustpower_2:frame" {
             for neighbor in pos.neighbors() {
                 if !visited.contains(&neighbor) {
@@ -1686,7 +1536,6 @@ where
         }
     }
 
-    // Check destination clearance for every moving block
     for &pos in &visited {
         let dest = pos.offset(move_dir);
         if !visited.contains(&dest) {
@@ -1703,7 +1552,6 @@ where
     Ok(ordered)
 }
 
-/// Frame Motor state machine tracking 16-tick translation and Blutricity power draw (§2.6).
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FrameMotorState {
     pub move_pos: u8,
@@ -1717,12 +1565,10 @@ impl FrameMotorState {
         Self::default()
     }
 
-    /// Power required per tick: 100 + 10 * LinkSize W-t (§2.6). Requires V >= 60V.
     pub fn power_cost_per_tick(&self) -> f64 {
         100.0 + 10.0 * (self.moving_blocks.len() as f64)
     }
 
-    /// Advance movement tick (`0..16`). Returns `true` when translation completes at tick 16.
     pub fn tick(&mut self, voltage: f64) -> Result<bool, &'static str> {
         if !self.is_moving {
             return Ok(false);
@@ -1741,12 +1587,6 @@ impl FrameMotorState {
     }
 }
 
-// ============================================================================
-// 2.7 Control 6502 Computing Subsystem
-// ============================================================================
-
-/// Bounded MOS 6502 / 65C816 CPU emulator with 64 KB address space, 1,000 cycles/tick slice,
-/// 100,000 cycle burst cap, and memory-mapped Bundled Cable I/O Expander registers.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Cpu6502 {
     pub a: u8,
@@ -1775,7 +1615,6 @@ impl Cpu6502 {
     pub const IO_EXPANDER_LOW_ADDR: u16 = 0xE000;
     pub const IO_EXPANDER_HIGH_ADDR: u16 = 0xE001;
 
-    /// Add +1,000 instruction cycles to burst accumulator, capped at 100,000 cycles (§2.7, §8).
     pub fn accumulate_tick(&mut self) {
         self.cycle_accumulator =
             (self.cycle_accumulator + Self::CYCLES_PER_TICK).min(Self::MAX_BURST_CYCLES);
@@ -1824,7 +1663,6 @@ impl Cpu6502 {
         }
     }
 
-    /// Synchronize 6502 address space with Backplane bus MemoryMap.
     pub fn sync_with_backplane(&mut self, mmap: &machine::backplane::MemoryMap) {
         let onboard_len = mmap.onboard.len().min(machine::backplane::RAM_BANK_SIZE);
         self.ram[..onboard_len].copy_from_slice(&mmap.onboard[..onboard_len]);
@@ -1873,7 +1711,6 @@ impl Cpu6502 {
         self.read_u8(addr)
     }
 
-    /// Reset CPU to cold boot state (`TileCPU.coldBootCPU`).
     pub fn cold_boot(&mut self) {
         self.a = 0;
         self.x = 0;
@@ -1885,22 +1722,18 @@ impl Cpu6502 {
         self.cycle_accumulator = 0;
     }
 
-    /// Warm boot / resume CPU execution (`TileCPU.warmBootCPU`).
     pub fn warm_boot(&mut self) {
         self.halted = false;
     }
 
-    /// Halt CPU execution (`TileCPU.haltCPU`).
     pub fn halt(&mut self) {
         self.halted = true;
     }
 
-    /// Check if CPU is actively running (`TileCPU.isRunning()`).
     pub fn is_running(&self) -> bool {
         !self.halted
     }
 
-    /// Execute a single instruction at PC if not halted, returning true if an instruction ran.
     pub fn execute_one_instruction(&mut self) -> bool {
         if self.halted {
             return false;
@@ -1910,56 +1743,56 @@ impl Cpu6502 {
 
         match op {
             0x00 => {
-                // BRK
+
                 self.halted = true;
             }
             0xEA => {
-                // NOP
+
             }
             0xA9 => {
-                // LDA #imm
+
                 let imm = self.read_u8(self.pc);
                 self.pc = self.pc.wrapping_add(1);
                 self.a = imm;
                 self.update_nz(self.a);
             }
             0xA2 => {
-                // LDX #imm
+
                 let imm = self.read_u8(self.pc);
                 self.pc = self.pc.wrapping_add(1);
                 self.x = imm;
                 self.update_nz(self.x);
             }
             0xA0 => {
-                // LDY #imm
+
                 let imm = self.read_u8(self.pc);
                 self.pc = self.pc.wrapping_add(1);
                 self.y = imm;
                 self.update_nz(self.y);
             }
             0x8D => {
-                // STA abs
+
                 let lo = self.read_u8(self.pc) as u16;
                 let hi = (self.read_u8(self.pc.wrapping_add(1)) as u16) << 8;
                 self.pc = self.pc.wrapping_add(2);
                 self.write_u8(lo | hi, self.a);
             }
             0x8E => {
-                // STX abs
+
                 let lo = self.read_u8(self.pc) as u16;
                 let hi = (self.read_u8(self.pc.wrapping_add(1)) as u16) << 8;
                 self.pc = self.pc.wrapping_add(2);
                 self.write_u8(lo | hi, self.x);
             }
             0x8C => {
-                // STY abs
+
                 let lo = self.read_u8(self.pc) as u16;
                 let hi = (self.read_u8(self.pc.wrapping_add(1)) as u16) << 8;
                 self.pc = self.pc.wrapping_add(2);
                 self.write_u8(lo | hi, self.y);
             }
             0xAD => {
-                // LDA abs
+
                 let lo = self.read_u8(self.pc) as u16;
                 let hi = (self.read_u8(self.pc.wrapping_add(1)) as u16) << 8;
                 self.pc = self.pc.wrapping_add(2);
@@ -1967,7 +1800,7 @@ impl Cpu6502 {
                 self.update_nz(self.a);
             }
             0xAE => {
-                // LDX abs
+
                 let lo = self.read_u8(self.pc) as u16;
                 let hi = (self.read_u8(self.pc.wrapping_add(1)) as u16) << 8;
                 self.pc = self.pc.wrapping_add(2);
@@ -1975,7 +1808,7 @@ impl Cpu6502 {
                 self.update_nz(self.x);
             }
             0xAC => {
-                // LDY abs
+
                 let lo = self.read_u8(self.pc) as u16;
                 let hi = (self.read_u8(self.pc.wrapping_add(1)) as u16) << 8;
                 self.pc = self.pc.wrapping_add(2);
@@ -1983,7 +1816,7 @@ impl Cpu6502 {
                 self.update_nz(self.y);
             }
             0xC9 => {
-                // CMP #imm
+
                 let imm = self.read_u8(self.pc);
                 self.pc = self.pc.wrapping_add(1);
                 let diff = (self.a as u16).wrapping_sub(imm as u16);
@@ -1995,7 +1828,7 @@ impl Cpu6502 {
                 self.update_nz((diff & 0xFF) as u8);
             }
             0x69 => {
-                // ADC #imm
+
                 let imm = self.read_u8(self.pc);
                 self.pc = self.pc.wrapping_add(1);
                 let sum = (self.a as u16) + (imm as u16) + ((self.status & 1) as u16);
@@ -2008,50 +1841,50 @@ impl Cpu6502 {
                 self.update_nz(self.a);
             }
             0xE8 => {
-                // INX
+
                 self.x = self.x.wrapping_add(1);
                 self.update_nz(self.x);
             }
             0xC8 => {
-                // INY
+
                 self.y = self.y.wrapping_add(1);
                 self.update_nz(self.y);
             }
             0xCA => {
-                // DEX
+
                 self.x = self.x.wrapping_sub(1);
                 self.update_nz(self.x);
             }
             0x88 => {
-                // DEY
+
                 self.y = self.y.wrapping_sub(1);
                 self.update_nz(self.y);
             }
             0x4C => {
-                // JMP abs
+
                 let lo = self.read_u8(self.pc) as u16;
                 let hi = (self.read_u8(self.pc.wrapping_add(1)) as u16) << 8;
                 self.pc = lo | hi;
             }
             0x48 => {
-                // PHA
+
                 self.push_u8(self.a);
             }
             0x68 => {
-                // PLA
+
                 self.a = self.pop_u8();
                 self.update_nz(self.a);
             }
             0x18 => {
-                // CLC
+
                 self.status &= !1;
             }
             0x38 => {
-                // SEC
+
                 self.status |= 1;
             }
             0xF0 => {
-                // BEQ rel
+
                 let offset = self.read_u8(self.pc) as i8;
                 self.pc = self.pc.wrapping_add(1);
                 if (self.status & 0x02) != 0 {
@@ -2059,7 +1892,7 @@ impl Cpu6502 {
                 }
             }
             0xD0 => {
-                // BNE rel
+
                 let offset = self.read_u8(self.pc) as i8;
                 self.pc = self.pc.wrapping_add(1);
                 if (self.status & 0x02) == 0 {
@@ -2067,14 +1900,13 @@ impl Cpu6502 {
                 }
             }
             _ => {
-                // Unknown opcode -> halt safely
+
                 self.halted = true;
             }
         }
         true
     }
 
-    /// Single-step execution for hardware debugger: executes exactly one instruction.
     pub fn step_single(&mut self) -> bool {
         let was_halted = self.halted;
         self.halted = false;
@@ -2085,8 +1917,6 @@ impl Cpu6502 {
         ok
     }
 
-    /// Execute up to `max_instructions` (capped at available burst cycle accumulator), returning
-    /// the number of instructions executed. Automatically accumulates +1,000 cycles per world tick (§2.7).
     pub fn step_tick(&mut self, max_instructions: usize) -> usize {
         self.accumulate_tick();
         let limit = max_instructions.min(self.cycle_accumulator);
@@ -2103,13 +1933,12 @@ impl Cpu6502 {
     }
 }
 
-/// 80 columns x 50 rows character matrix terminal display with hardware blitter (§2.7).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DisplayTerminal {
     pub screen: Vec<u8>,
     pub cursor_x: u8,
     pub cursor_y: u8,
-    pub cursor_mode: u8, // 0 = off, 1 = solid, 2 = blink
+    pub cursor_mode: u8,
     pub key_buffer: VecDeque<u8>,
 }
 
@@ -2126,7 +1955,7 @@ impl DisplayTerminal {
 
     pub fn new() -> Self {
         Self {
-            screen: vec![32; Self::BUFFER_SIZE], // 32 = space
+            screen: vec![32; Self::BUFFER_SIZE],
             cursor_x: 0,
             cursor_y: 0,
             cursor_mode: 1,
@@ -2134,7 +1963,6 @@ impl DisplayTerminal {
         }
     }
 
-    /// Hardware blitter: rectangular screen memory copy (`blitXS, blitYS, blitXD, blitYD, blitW, blitH`, §2.7).
     pub fn blit(&mut self, xs: usize, ys: usize, xd: usize, yd: usize, w: usize, h: usize) {
         let mut tmp = vec![32u8; w * h];
         for row in 0..h {
@@ -2166,7 +1994,6 @@ impl DisplayTerminal {
     }
 }
 
-/// 256 KB virtual disk storage: 2,048 sectors of 128 bytes each (§2.7).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DiskDriveState {
     pub sectors: Vec<u8>,
@@ -2193,7 +2020,6 @@ impl DiskDriveState {
         }
     }
 
-    /// Redbus commands: 1 = Read Label, 2 = Write Label, 3 = Read Serial Number, 4 = Read Sector, 5 = Write Sector.
     pub fn execute_redbus(&mut self, cmd: u8, sector: usize, buf: &mut [u8; 128]) -> bool {
         match cmd {
             1 => {
@@ -2228,18 +2054,12 @@ impl DiskDriveState {
     }
 }
 
-// ============================================================================
-// 3.1 Appliance Machines: Alloy Furnace
-// ============================================================================
-
-/// Alloy Furnace recipe definition.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AlloyRecipe {
     pub inputs: [(&'static str, u32); 2],
     pub output: ItemStack,
 }
 
-/// Small table of vanilla smelting results used by the Blulectric Furnace until the host exposes its own.
 pub fn vanilla_smelting_result(item_id: &str) -> Option<ItemStack> {
     let out = match item_id {
         "minecraft:iron_ore" => "minecraft:iron_ingot",
@@ -2262,8 +2082,6 @@ pub fn vanilla_smelting_result(item_id: &str) -> Option<ItemStack> {
     Some(ItemStack::new(out, 1))
 }
 
-/// Blulectric Furnace (`TileBlueFurnace`): needs >= 60 V, draws 1000 W-t per cooking tick,
-/// finishes an item after 100 ticks (2x vanilla speed). No fuel.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BlulectricFurnaceState {
     pub cook_ticks: u32,
@@ -2276,7 +2094,7 @@ impl BlulectricFurnaceState {
     pub const COOK_TICKS: u32 = 100;
     pub const MIN_VOLTAGE: f64 = 60.0;
     pub const DRAW_PER_TICK: f64 = 1000.0;
-    /// Side index (D,U,N,S,W,E) of the front face for a fresh block (facing 2).
+
     pub const DEFAULT_FACING: usize = 2;
 
     fn can_smelt(
@@ -2297,7 +2115,6 @@ impl BlulectricFurnaceState {
         }
     }
 
-    /// Advance one tick; returns the power drawn (W-t).
     pub fn tick(
         &mut self,
         voltage: f64,
@@ -2333,10 +2150,9 @@ impl BlulectricFurnaceState {
     }
 }
 
-/// Alloy Furnace state machine (`rustpower_2:alloy_furnace` & `rustpower_2:blulectric_alloy_furnace`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AlloyFurnaceState {
-    /// 9-slot 3x3 input grid (`0..9`), 1 fuel slot (`9`), 1 output slot (`10`).
+
     pub inventory: Inventory,
     pub burn_ticks_remaining: u32,
     pub smelt_timer: TickTimer,
@@ -2392,9 +2208,8 @@ impl AlloyFurnaceState {
         }
     }
 
-    /// Match canonical RustPower 2 Alloy Furnace recipes (`planning/mods/rustpower_2.md` §7.1).
     pub fn match_recipe(&self) -> Option<(&'static str, u32, &'static str, u32, ItemStack)> {
-        // Red Alloy: 4x redstone + 1x copper (or iron) -> 1x red_alloy_ingot
+
         if self.count_input("minecraft:redstone") >= 4
             && self.count_input("minecraft:copper_ingot") >= 1
         {
@@ -2416,7 +2231,7 @@ impl AlloyFurnaceState {
                 ItemStack::new("rustpower_2:red_alloy_ingot", 1),
             ))
         }
-        // Blue Alloy: 4x nikolite + 1x silver -> 1x blue_alloy_ingot
+
         else if self.count_input("rustpower_2:nikolite") >= 4
             && self.count_input("rustpower_2:silver_ingot") >= 1
         {
@@ -2428,7 +2243,7 @@ impl AlloyFurnaceState {
                 ItemStack::new("rustpower_2:blue_alloy_ingot", 1),
             ))
         }
-        // Brass: 3x copper + 1x tin -> 4x brass_ingot
+
         else if self.count_input("minecraft:copper_ingot") >= 3
             && self.count_input("rustpower_2:tin_ingot") >= 1
         {
@@ -2440,7 +2255,7 @@ impl AlloyFurnaceState {
                 ItemStack::new("rustpower_2:brass_ingot", 4),
             ))
         }
-        // Tinplate: 2x iron + 1x tin -> 4x tinplate
+
         else if self.count_input("minecraft:iron_ingot") >= 2
             && self.count_input("rustpower_2:tin_ingot") >= 1
         {
@@ -2452,7 +2267,7 @@ impl AlloyFurnaceState {
                 ItemStack::new("rustpower_2:tinplate", 4),
             ))
         }
-        // Silicon Boule: 8x coal + 8x sand -> 1x silicon_boule
+
         else if self.count_input("minecraft:coal") >= 8 && self.count_input("minecraft:sand") >= 8
         {
             Some((
@@ -2463,7 +2278,7 @@ impl AlloyFurnaceState {
                 ItemStack::new("rustpower_2:silicon_boule", 1),
             ))
         }
-        // Red-Doped Wafer: 1x silicon_wafer + 4x redstone -> 1x red_doped_wafer
+
         else if self.count_input("minecraft:redstone") >= 4
             && self.count_input("rustpower_2:silicon_wafer") >= 1
         {
@@ -2475,7 +2290,7 @@ impl AlloyFurnaceState {
                 ItemStack::new("rustpower_2:red_doped_wafer", 1),
             ))
         }
-        // Blue-Doped Wafer: 1x silicon_wafer + 4x nikolite -> 1x blue_doped_wafer
+
         else if self.count_input("rustpower_2:nikolite") >= 4
             && self.count_input("rustpower_2:silicon_wafer") >= 1
         {
@@ -2522,10 +2337,6 @@ impl AlloyFurnaceState {
     }
 }
 
-// ============================================================================
-// 4. Tools, Armor & Equipment (§4.1 - §4.3)
-// ============================================================================
-
 pub const ATHAME_BASE_DAMAGE: i32 = 1;
 pub const ATHAME_ENDER_DAMAGE: i32 = 25;
 pub const ATHAME_DURABILITY: u32 = 100;
@@ -2533,15 +2344,11 @@ pub const DISJUNCTION_PER_LEVEL_DAMAGE: i32 = 6;
 pub const VORPAL_CRIT_BONUS_DAMAGE: i32 = 100;
 pub const VORPAL_DECAPITATION_OVERKILL_THRESHOLD: i32 = -20;
 
-/// Check if a victim entity kind represents an Enderman or the Ender Dragon (§4.2).
 pub fn is_ender_mob(entity_kind: &str) -> bool {
     let lower = entity_kind.to_ascii_lowercase();
     lower.contains("enderman") || lower.contains("ender_dragon") || lower.contains("enderdragon")
 }
 
-/// Calculate attack damage for Athame against a target entity, accounting for Disjunction enchantment (§4.2).
-/// Base attack damage: 1 against normal mobs; 25 damage against Endermen and the Ender Dragon.
-/// Disjunction: deals + (6 * level) additional damage to Endermen and Ender Dragons.
 pub fn athame_attack_damage(is_ender: bool, disjunction_level: u32) -> i32 {
     let base = if is_ender {
         ATHAME_ENDER_DAMAGE
@@ -2555,13 +2362,10 @@ pub fn athame_attack_damage(is_ender: bool, disjunction_level: u32) -> i32 {
     }
 }
 
-/// Calculate Vorpal enchantment proc chance in percent: `2 * level^2 %` (§4.2).
-/// E.g. level 1 = 2%, level 2 = 8%, level 3 = 18%, level 4 = 32%.
 pub const fn vorpal_proc_chance_percent(level: u32) -> u32 {
     2 * level * level
 }
 
-/// Calculate weapon damage applying Vorpal bonus when critical strike procs (+100 critical damage, §4.2).
 pub fn calculate_weapon_damage(base_damage: i32, vorpal_level: u32, crit_proc: bool) -> i32 {
     if vorpal_level > 0 && crit_proc {
         base_damage + VORPAL_CRIT_BONUS_DAMAGE
@@ -2570,13 +2374,10 @@ pub fn calculate_weapon_damage(base_damage: i32, vorpal_level: u32, crit_proc: b
     }
 }
 
-/// Check if overkill damage results in victim head decapitation (§4.2, §8: overkill HP <= -20).
-/// `victim_current_hp - damage <= -20`.
 pub const fn check_vorpal_decapitation(victim_current_hp: i32, damage: i32) -> bool {
     (victim_current_hp - damage) <= VORPAL_DECAPITATION_OVERKILL_THRESHOLD
 }
 
-/// Sickle variants and durability (§4.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum SickleVariant {
     Wood,
@@ -2605,7 +2406,6 @@ impl SickleVariant {
 pub const SICKLE_LEAF_RADIUS: i32 = 1;
 pub const SICKLE_CROP_RADIUS: i32 = 2;
 
-/// Calculate harvesting volume for leaves: 3x3x3 cube centered at target (`leafRadius = 1`, §4.2).
 pub fn sickle_leaf_positions(center: BlockPos) -> Vec<BlockPos> {
     let mut positions = Vec::with_capacity(27);
     for dy in -SICKLE_LEAF_RADIUS..=SICKLE_LEAF_RADIUS {
@@ -2618,7 +2418,6 @@ pub fn sickle_leaf_positions(center: BlockPos) -> Vec<BlockPos> {
     positions
 }
 
-/// Calculate harvesting flat area for crops and tall grass: 5x5 area centered at target (`cropRadius = 2`, §4.2).
 pub fn sickle_crop_positions(center: BlockPos) -> Vec<BlockPos> {
     let mut positions = Vec::with_capacity(25);
     for dz in -SICKLE_CROP_RADIUS..=SICKLE_CROP_RADIUS {
@@ -2629,7 +2428,6 @@ pub fn sickle_crop_positions(center: BlockPos) -> Vec<BlockPos> {
     positions
 }
 
-/// What a block counts as for the sickle (ItemSickle: `isLeaves` / plant block other than dead bush).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SickleBlockKind {
     Leaves,
@@ -2638,10 +2436,6 @@ pub enum SickleBlockKind {
     Other,
 }
 
-/// Positions a sickle swing breaks, given the block kind at the clicked position and a
-/// lookup for any position. Leaves click: every leaf in the 3x3x3 cube. Otherwise: every
-/// plant (not dead bush) in the 5x5 layer at the clicked height. Durability costs 1 per
-/// swing when at least one block was harvested (empty result = no damage, swing not used).
 pub fn sickle_swing_targets(
     center: BlockPos,
     kind_at: impl Fn(BlockPos) -> SickleBlockKind,
@@ -2659,11 +2453,6 @@ pub fn sickle_swing_targets(
     }
 }
 
-// ============================================================================
-// HorizonNativeMod Implementation for RustPower 2
-// ============================================================================
-
-/// The shared `CraftLib` with the default alloy recipes registered (once).
 pub fn alloy_craft_lib() -> &'static core::foundation::CraftLib {
     static LIB: std::sync::OnceLock<core::foundation::CraftLib> = std::sync::OnceLock::new();
     LIB.get_or_init(|| {
@@ -2679,7 +2468,7 @@ pub struct RedPower2Mod {
     pub gates: HashMap<[i32; 3], LogicGateState>,
     pub alloy_furnaces: HashMap<[i32; 3], AlloyFurnaceState>,
     pub cpus: HashMap<[i32; 3], Cpu6502>,
-    /// Latest world readings for solar panels (`None` until the host supplies them).
+
     pub solar_env: Option<SolarEnvironment>,
     pub terminal: DisplayTerminal,
 }
@@ -2784,9 +2573,7 @@ impl HorizonNativeMod for RedPower2Mod {
                 *container = Some(make_container(9, "minecraft:generic_3x3"));
             }
             Self::BLOCK_ALLOY_FURNACE => {
-                // TileAlloyFurnace: 11 slots (the 27-slot backing menu is drawn by native_screen).
-                // Sided access for the default facing (side 2): top = inputs, front = fuel,
-                // back = output.
+
                 let mut c = make_container(27, "minecraft:generic_9x3");
                 c.inputs = (0..machine::alloy_furnace::FUEL_SLOT + 1).collect();
                 c.outputs = vec![machine::alloy_furnace::OUTPUT_SLOT];
@@ -2795,7 +2582,7 @@ impl HorizonNativeMod for RedPower2Mod {
                 *container = Some(c);
             }
             "rustpower_2:battery_box" => {
-                // TileBatteryBox: slot 0 charges a battery, slot 1 drains one (native_screen).
+
                 let mut c = make_container(9, "minecraft:generic_3x3");
                 c.inputs = vec![0, 1];
                 c.outputs = vec![0, 1];
@@ -2809,8 +2596,7 @@ impl HorizonNativeMod for RedPower2Mod {
                 *container = Some(c);
             }
             "rustpower_2:buffer_chest" => {
-                // TileBufferChest: 20 slots (27-slot backing menu drawn by native_screen);
-                // sided access by the default facing (rotation 3).
+
                 let mut c = make_container(27, "minecraft:generic_9x3");
                 let t = BufferChestState::new();
                 c.inputs = (0..BufferChestState::SLOT_COUNT).collect();
@@ -2824,7 +2610,7 @@ impl HorizonNativeMod for RedPower2Mod {
                 *container = Some(make_container(27, "minecraft:generic_9x3"));
             }
             machine::project_table::BLOCK_ID => {
-                // Container order: grid, plan, result, storage; sided access hits storage only.
+
                 let storage = machine::project_table::sided_container_slots();
                 let mut c = make_container(
                     machine::project_table::CONTAINER_SLOTS,
@@ -2836,8 +2622,7 @@ impl HorizonNativeMod for RedPower2Mod {
                 *container = Some(c);
             }
             "rustpower_2:blulectric_furnace" => {
-                // Vanilla furnace menu layout: 0 = input, 1 = (unused) fuel, 2 = output.
-                // Sided access (TileBlueFurnace): front face reaches input, back face output.
+
                 let mut c = make_container(3, "minecraft:furnace");
                 c.inputs = vec![BlulectricFurnaceState::SLOT_INPUT];
                 c.outputs = vec![BlulectricFurnaceState::SLOT_OUTPUT];
@@ -3359,7 +3144,7 @@ impl HorizonNativeMod for RedPower2Mod {
             return;
         }
         if channel == "horizon:mod_net" {
-            // Packet 212: Keystrokes sent over packet 212 into 16-byte server ring buffer (kbbuf)
+
             if let Some((&first, rest)) = data.split_first() {
                 if first == 212 {
                     for &key in rest {
@@ -3379,15 +3164,10 @@ impl HorizonNativeMod for RedPower2Mod {
     }
 }
 
-// ============================================================================
-// Internal Unit Tests for Subsystems
-// ============================================================================
-
-/// Buffer Chest (`rustpower_2:buffer_chest`, `TileBufferChest`): 20 slots, partitioned sided access.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BufferChestState {
     pub inventory: Inventory,
-    /// Facing `0..6` (Down, Up, North, South, West, East); the rear face is the opposite side.
+
     pub rotation: u8,
 }
 
@@ -3408,8 +3188,6 @@ impl BufferChestState {
         }
     }
 
-    /// Placement facing (`getFacing`): `pitch_rel` is the placer's eye height above the block base
-    /// when within 2 blocks horizontally (`> 2.0` faces down, `< 0.0` faces up); otherwise yaw picks.
     pub fn facing_from_placement(yaw_deg: f32, near: bool, eye_rel_y: f64) -> u8 {
         if near {
             if eye_rel_y > 2.0 {
@@ -3427,7 +3205,6 @@ impl BufferChestState {
         }
     }
 
-    /// `getStartInventorySide`: rear face starts at 0, each other face at `4 * ((5 + (side^1) - rot) % 6)`.
     pub fn side_start(&self, side: u8) -> usize {
         let opp = side ^ 1;
         if opp == self.rotation {
@@ -3437,7 +3214,6 @@ impl BufferChestState {
         }
     }
 
-    /// `getSizeInventorySide`: 20 for the rear face, 4 for every other face.
     pub fn side_size(&self, side: u8) -> usize {
         if (side ^ 1) == self.rotation {
             Self::SLOT_COUNT
@@ -3461,7 +3237,6 @@ impl BufferChestState {
         self.inventory.extract_from_slots(max, &slots)
     }
 
-    /// `setInventorySlotContents`: stacks are clamped to the inventory stack limit (64).
     pub fn set_slot(&mut self, i: usize, stack: Option<ItemStack>) {
         if let Some(slot) = self.inventory.slots.get_mut(i) {
             *slot = stack.map(|mut s| {
@@ -3516,9 +3291,9 @@ mod tests {
             Some(MicroblockKind::Slab)
         );
 
-        assert!(can_handsaw_cut(1.5, 0)); // wood/stone with iron saw
-        assert!(!can_handsaw_cut(3.0, 0)); // iron block with iron saw
-        assert!(can_handsaw_cut(3.0, 1)); // iron block with ruby saw
+        assert!(can_handsaw_cut(1.5, 0));
+        assert!(!can_handsaw_cut(3.0, 0));
+        assert!(can_handsaw_cut(3.0, 1));
     }
 
     #[test]
@@ -3552,7 +3327,6 @@ mod tests {
         );
     }
 
-    /// A line of `wires` between a held 100 V source and a load of `amps`: the far end's volts.
     fn line(wires: usize, cap: f64, high: bool, amps: f64) -> f64 {
         let mut nodes = vec![BluePowerConductor::new(4.0)];
         nodes.extend((0..wires).map(|_| BluePowerConductor::new(cap)));
@@ -3573,7 +3347,7 @@ mod tests {
 
     #[test]
     fn a_blue_wire_costs_volts_and_a_10kv_one_hardly_any() {
-        // 0.02 ohm a link: ten amps over eleven of them drop 2.2 V.
+
         let low = line(10, BLUE_WIRE_CAPACITANCE, false, 10.0);
         assert!((low - 97.8).abs() < 0.3, "{low}");
         let high = line(10, HIGH_WIRE_CAPACITANCE, true, 10.0);
@@ -3598,7 +3372,7 @@ mod tests {
     fn test_blutricity_dynamic_iteration() {
         let mut node_a = BluePowerConductor::new(4.0);
         let mut node_b = BluePowerConductor::new(4.0);
-        node_a.add_charge(400.0); // 100V
+        node_a.add_charge(400.0);
         assert_eq!(node_a.voltage, 100.0);
         assert_eq!(node_b.voltage, 0.0);
 
@@ -3637,7 +3411,6 @@ mod tests {
         assert_eq!(r.conductor.voltage, s.conductor.voltage);
     }
 
-    /// A unit is 1000 W for a tick: what a battery gives up is in the box or on its conductor.
     #[test]
     fn a_battery_gives_no_more_than_it_holds() {
         let mut b = BatteryBoxState::new();
@@ -3718,12 +3491,12 @@ mod tests {
     #[test]
     fn test_battery_box_thresholds() {
         let mut bb = BatteryBoxState::new();
-        bb.conductor.add_charge(440.0); // 110V (> 90V) -> charges
+        bb.conductor.add_charge(440.0);
         bb.tick(false);
         assert!(bb.stored_units > 0.0);
 
         bb.conductor.charge = 280.0;
-        bb.conductor.voltage = 70.0; // 70V (< 80V) -> discharges
+        bb.conductor.voltage = 70.0;
         let stored_before = bb.stored_units;
         bb.tick(false);
         assert!(bb.stored_units < stored_before);
@@ -3732,7 +3505,7 @@ mod tests {
     #[test]
     fn test_dijkstra_tube_routing_with_weights_and_color() {
         let mut graph = GridGraph::new();
-        // Line of tubes: (0,0,0) -> (1,0,0) -> (2,0,0)
+
         graph.insert_node(BlockPos(0, 0, 0), GridNode::STANDARD);
         graph.insert_node(BlockPos(1, 0, 0), GridNode::STANDARD);
         graph.insert_node(BlockPos(2, 0, 0), GridNode::STANDARD);
@@ -3747,9 +3520,8 @@ mod tests {
         let (dest, path, cost) = res.expect("route should be found");
         assert_eq!(dest, BlockPos(2, 0, 0));
         assert_eq!(path.len(), 3);
-        assert_eq!(cost, 4); // 2 hops * 2 = 4 (straight line, no turns)
+        assert_eq!(cost, 4);
 
-        // Restrictor tube high cost
         let mut graph_restrict = GridGraph::new();
         graph_restrict.insert_node(BlockPos(0, 0, 0), GridNode::STANDARD);
         graph_restrict.insert_node(
@@ -3784,15 +3556,15 @@ mod tests {
     fn test_disk_drive_redbus_commands() {
         let mut drive = DiskDriveState::new();
         let mut buf = [0u8; 128];
-        assert!(drive.execute_redbus(1, 0, &mut buf)); // Read label
+        assert!(drive.execute_redbus(1, 0, &mut buf));
         assert!(std::str::from_utf8(&buf)
             .unwrap()
             .contains("RedPower Forth"));
 
         buf = [42u8; 128];
-        assert!(drive.execute_redbus(5, 10, &mut buf)); // Write sector 10
+        assert!(drive.execute_redbus(5, 10, &mut buf));
         let mut read_buf = [0u8; 128];
-        assert!(drive.execute_redbus(4, 10, &mut read_buf)); // Read sector 10
+        assert!(drive.execute_redbus(4, 10, &mut read_buf));
         assert_eq!(read_buf[0], 42);
     }
 
@@ -3824,7 +3596,7 @@ mod tests {
     #[test]
     fn test_more_alloy_furnace_recipes() {
         let mut furnace = AlloyFurnaceState::new();
-        // Brass recipe: 3 copper + 1 tin -> 4 brass
+
         furnace.inventory.slots[0] = Some(ItemStack::new("minecraft:copper_ingot", 3));
         furnace.inventory.slots[1] = Some(ItemStack::new("rustpower_2:tin_ingot", 1));
         furnace.inventory.slots[AlloyFurnaceState::FUEL_SLOT] =
@@ -3838,7 +3610,6 @@ mod tests {
         assert_eq!(out.item_id, "rustpower_2:brass_ingot");
         assert_eq!(out.count, 4);
 
-        // Tinplate: 2 iron + 1 tin -> 4 tinplate
         let mut f2 = AlloyFurnaceState::new();
         f2.inventory.slots[0] = Some(ItemStack::new("minecraft:iron_ingot", 2));
         f2.inventory.slots[1] = Some(ItemStack::new("rustpower_2:tin_ingot", 1));
@@ -3853,7 +3624,6 @@ mod tests {
         assert_eq!(out2.item_id, "rustpower_2:tinplate");
         assert_eq!(out2.count, 4);
 
-        // Silicon Boule: 8 coal + 8 sand -> 1 silicon_boule
         let mut f3 = AlloyFurnaceState::new();
         f3.inventory.slots[0] = Some(ItemStack::new("minecraft:coal", 8));
         f3.inventory.slots[1] = Some(ItemStack::new("minecraft:sand", 8));
@@ -3896,7 +3666,6 @@ mod tests {
         assert_eq!(red_alloy_signal_lossless(255, 255), 255);
         assert_eq!(red_alloy_signal_lossless(255, 256), 0);
 
-        // Spec §2.2 formula: strength / 17
         assert_eq!(red_alloy_to_vanilla(0), 0);
         assert_eq!(red_alloy_to_vanilla(17), 1);
         assert_eq!(red_alloy_to_vanilla(34), 2);
@@ -3918,13 +3687,12 @@ mod tests {
     fn test_frame_motor_movement_and_power() {
         let mut fm = FrameMotorState::new();
         fm.moving_blocks = vec![BlockPos(0, 64, 0), BlockPos(0, 65, 0)];
-        assert_eq!(fm.power_cost_per_tick(), 120.0); // 100 + 10 * 2 = 120 W-t
+        assert_eq!(fm.power_cost_per_tick(), 120.0);
 
         fm.is_moving = true;
-        // Under 60V fails
+
         assert!(fm.tick(55.0).is_err());
 
-        // 16 ticks at 100V completes
         for i in 0..15 {
             let done = fm.tick(100.0).expect("should advance tick");
             assert!(!done, "tick {i} should not be done yet");
@@ -3938,7 +3706,7 @@ mod tests {
     fn test_wind_turbine_and_transformer() {
         let mut wt = WindTurbineState::new();
         let power = wt.tick(100.0);
-        assert_eq!(power, 20.0); // 100 / 5 = 20 W
+        assert_eq!(power, 20.0);
 
         wt.brakes_engaged = true;
         assert_eq!(wt.tick(100.0), 0.0);
@@ -3954,13 +3722,7 @@ mod tests {
     #[test]
     fn test_extended_cpu_instructions() {
         let mut cpu = Cpu6502::new();
-        // Program:
-        // CLC
-        // LDA #$0A
-        // ADC #$05  ; A = $0F
-        // PHA
-        // PLA       ; A = $0F from stack
-        // BRK
+
         let prog = [0x18, 0xA9, 0x0A, 0x69, 0x05, 0x48, 0x68, 0x00];
         cpu.load_program(0x0400, &prog);
         let ran = cpu.step_tick(100);
@@ -3972,7 +3734,7 @@ mod tests {
     #[test]
     fn test_cpu_backplane_ram_expansion_and_bus_io() {
         let mut mmap = machine::backplane::MemoryMap::new();
-        // Chain 2 RAM modules (banks 0 and 1: 0x2000..0x3FFF and 0x4000..0x5FFF)
+
         mmap.refresh(vec![
             Some(machine::backplane::Backplane::ram(0)),
             Some(machine::backplane::Backplane::ram(0)),
@@ -3982,22 +3744,14 @@ mod tests {
         let mut cpu = Cpu6502::new();
         cpu.sync_with_backplane(&mmap);
 
-        // 6502 Program:
-        // LDA #$42
-        // STA $2050   ; Write to 8K RAM expansion module 1
-        // LDA #$99
-        // STA $4010   ; Write to 8K RAM expansion module 2
-        // LDA $2050   ; Read back from module 1 -> A = $42
-        // LDX $6000   ; Read from unmapped bank 2 (no RAM) -> X = $FF (open bus)
-        // BRK
         let prog = [
-            0xA9, 0x42, // LDA #$42
-            0x8D, 0x50, 0x20, // STA $2050
-            0xA9, 0x99, // LDA #$99
-            0x8D, 0x10, 0x40, // STA $4010
-            0xAD, 0x50, 0x20, // LDA $2050
-            0xAE, 0x00, 0x60, // LDX $6000
-            0x00, // BRK
+            0xA9, 0x42,
+            0x8D, 0x50, 0x20,
+            0xA9, 0x99,
+            0x8D, 0x10, 0x40,
+            0xAD, 0x50, 0x20,
+            0xAE, 0x00, 0x60,
+            0x00,
         ];
         cpu.load_program(0x0400, &prog);
         let ran = cpu.step_tick(100);
@@ -4011,30 +3765,26 @@ mod tests {
 
     #[test]
     fn test_athame_disjunction_and_vorpal() {
-        // Normal mob: 1 base damage, Disjunction does not apply
+
         assert_eq!(athame_attack_damage(false, 0), 1);
         assert_eq!(athame_attack_damage(false, 5), 1);
 
-        // Ender mob: 25 base damage + 6 * level
         assert_eq!(athame_attack_damage(true, 0), 25);
         assert_eq!(athame_attack_damage(true, 1), 31);
         assert_eq!(athame_attack_damage(true, 3), 43);
         assert_eq!(athame_attack_damage(true, 5), 55);
 
-        // Vorpal proc chance: 2 * level^2 %
         assert_eq!(vorpal_proc_chance_percent(1), 2);
         assert_eq!(vorpal_proc_chance_percent(2), 8);
         assert_eq!(vorpal_proc_chance_percent(3), 18);
         assert_eq!(vorpal_proc_chance_percent(4), 32);
 
-        // Vorpal critical bonus: +100
         assert_eq!(calculate_weapon_damage(7, 2, false), 7);
         assert_eq!(calculate_weapon_damage(7, 2, true), 107);
 
-        // Decapitation threshold: overkill <= -20 HP
-        assert!(!check_vorpal_decapitation(20, 30)); // 20 - 30 = -10 (not <= -20)
-        assert!(check_vorpal_decapitation(20, 40)); // 20 - 40 = -20 (decapitates!)
-        assert!(check_vorpal_decapitation(20, 107)); // 20 - 107 = -87 (decapitates!)
+        assert!(!check_vorpal_decapitation(20, 30));
+        assert!(check_vorpal_decapitation(20, 40));
+        assert!(check_vorpal_decapitation(20, 107));
     }
 
     #[test]
@@ -4064,15 +3814,15 @@ mod tests {
     fn test_sickle_harvest_radius_and_durabilities() {
         let center = BlockPos(10, 64, 10);
         let leaves = sickle_leaf_positions(center);
-        assert_eq!(leaves.len(), 27); // 3x3x3 volume
+        assert_eq!(leaves.len(), 27);
         assert!(leaves.contains(&BlockPos(9, 63, 9)));
         assert!(leaves.contains(&BlockPos(11, 65, 11)));
 
         let crops = sickle_crop_positions(center);
-        assert_eq!(crops.len(), 25); // 5x5 horizontal area
+        assert_eq!(crops.len(), 25);
         assert!(crops.contains(&BlockPos(8, 64, 8)));
         assert!(crops.contains(&BlockPos(12, 64, 12)));
-        assert!(!crops.contains(&BlockPos(10, 65, 10))); // flat only
+        assert!(!crops.contains(&BlockPos(10, 65, 10)));
 
         assert_eq!(SickleVariant::Wood.durability(), 59);
         assert_eq!(SickleVariant::Stone.durability(), 131);
@@ -4095,7 +3845,7 @@ mod tests {
         for _ in 0..150 {
             cpu.accumulate_tick();
         }
-        assert_eq!(cpu.cycle_accumulator, Cpu6502::MAX_BURST_CYCLES); // Capped at 100,000
+        assert_eq!(cpu.cycle_accumulator, Cpu6502::MAX_BURST_CYCLES);
     }
 
     #[test]
@@ -4216,17 +3966,14 @@ mod tests {
         assert_eq!(c.inputs, (0..40).collect::<Vec<_>>());
         assert_eq!(c.outputs, (0..40).collect::<Vec<_>>());
 
-        // Foreign block ID
         let mut foreign = None;
         rp.native_block_entity_container("minecraft:chest", &mut foreign);
         assert!(foreign.is_none());
 
-        // Non-container RP2 block
         let mut non_container = None;
         rp.native_block_entity_container("rustpower_2:cpu", &mut non_container);
         assert!(non_container.is_none());
 
-        // Pre-existing container not overwritten
         let mut pre_existing = Some(ModContainer {
             slots: 42,
             menu: Some("custom".into()),

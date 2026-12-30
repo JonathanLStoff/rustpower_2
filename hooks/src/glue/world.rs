@@ -1,7 +1,3 @@
-// What a block entity's tick does to the world: redstone in, breaking, placing and handing items
-// on. Inlined into runtime.rs by gen_runtime.py, two modules below native_hooks.rs, so it may use
-// Game's hook helpers.
-
 use super::bridge;
 use super::movers::Saved;
 use rp2;
@@ -39,7 +35,6 @@ pub fn opposite(d: Direction) -> Direction {
 
 pub use rekkit_hooks::game::face;
 
-/// The block state's `facing`; north when it has none.
 pub fn facing(game: &Game, pos: [i32; 3]) -> Direction {
     match game.native_block_property(pos, "facing").as_deref() {
         Some("down") => Direction::Down,
@@ -51,7 +46,6 @@ pub fn facing(game: &Game, pos: [i32; 3]) -> Direction {
     }
 }
 
-/// Whether one of our blocks puts a signal out of its side `out`.
 pub fn signal(block: &str, prop: impl Fn(&str) -> Option<String>, out: Face) -> bool {
     let to = Direction::ALL.into_iter().find(|&d| face(d) == out);
     to.is_some_and(|to| rp2::logic::our_signal(block, prop, to) == Some(true))
@@ -68,7 +62,6 @@ pub fn is_air(block: &str) -> bool {
     )
 }
 
-/// Blocks a machine may not break.
 fn unbreakable(block: &str) -> bool {
     is_air(block)
         || matches!(
@@ -88,7 +81,6 @@ pub fn set(game: &mut Game, pos: [i32; 3], block: &str) -> bool {
     game.set_block(pos, block)
 }
 
-/// A lamp becomes its dark or lit block as the signal beside it says.
 pub fn lamp(game: &mut Game, pos: [i32; 3]) {
     let on = powered(game, pos);
     let Some(new) = rp2::lighting::swapped(&game.native_block(pos), on) else {
@@ -104,8 +96,6 @@ pub fn lamp(game: &mut Game, pos: [i32; 3]) {
     }
 }
 
-/// Puts `stack` into the container in direction `to` of `pos`, or drops it there when that
-/// space is open. False when nothing of it could leave.
 pub fn eject(game: &mut Game, pos: [i32; 3], to: Direction, stack: &mut rp2::ItemStack) -> bool {
     let target = offset(pos, to);
     let engine = bridge::engine_stack(stack);
@@ -121,11 +111,10 @@ pub fn eject(game: &mut Game, pos: [i32; 3], to: Direction, stack: &mut rp2::Ite
     moved
 }
 
-/// The way out of a machine: into a tube network, a container or open air on one side.
 pub struct Exit {
     pos: [i32; 3],
     side: Direction,
-    /// What was only partly taken, for the machine's buffer.
+
     rest: Vec<BufferedItem>,
 }
 
@@ -138,7 +127,6 @@ impl Exit {
         }
     }
 
-    /// `handleItem`: false when nothing of `item` could leave.
     pub fn hand(&mut self, game: &mut Game, item: &BufferedItem) -> bool {
         let target = offset(self.pos, self.side);
         let block = game.native_block(target);
@@ -146,10 +134,10 @@ impl Exit {
         if super::tubes::weight(&block).is_some() {
             super::tubes::send(game, self.pos, target, &mut left);
         } else if super::tubes::is_inline(&block) {
-            // These take items only from a tube.
+
             return false;
         } else if conduit::item_joins(game, self.pos, self.side) {
-            // Another mod's item pipe takes the whole stack.
+
             if !conduit::item_pass(game, self.pos, self.side, &bridge::engine_stack(&item.item)) {
                 return false;
             }
@@ -166,7 +154,6 @@ impl Exit {
         sent
     }
 
-    /// What was partly taken waits in `buffer` for the next try.
     pub fn back_to(self, buffer: &mut TubeBuffer) {
         for item in self.rest {
             buffer.add_bounce(item);
@@ -174,7 +161,6 @@ impl Exit {
     }
 }
 
-/// `drainBuffer`: sends what `buffer` holds out of `side` until something is refused.
 pub fn flush(game: &mut Game, pos: [i32; 3], side: Direction, buffer: &mut TubeBuffer) {
     let mut exit = Exit::new(pos, side);
     while let Some(item) = buffer.last().cloned() {
@@ -187,7 +173,6 @@ pub fn flush(game: &mut Game, pos: [i32; 3], side: Direction, buffer: &mut TubeB
     exit.back_to(buffer);
 }
 
-/// Turns the machine's redstone output on or off; it is a dispenser's `triggered`.
 pub fn emit(game: &mut Game, pos: [i32; 3], on: bool) {
     if game.native_set_block_property(pos, "triggered", if on { "true" } else { "false" }) {
         game.native_update_signal_neighbors(pos);
@@ -198,7 +183,6 @@ fn accepts(game: &mut Game, pos: [i32; 3]) -> bool {
     game.host.block_entity(game.level, pos).is_some()
 }
 
-/// Turns the block state's `facing` and redstone into the NBT keys the domain's glue reads.
 fn sense(game: &mut Game, pos: [i32; 3], e: &mut rp2::ModBlockEntity) -> Direction {
     let front = facing(game, pos);
     let index = Direction::ALL.iter().position(|&d| d == front).unwrap_or(2);
@@ -209,7 +193,6 @@ fn sense(game: &mut Game, pos: [i32; 3], e: &mut rp2::ModBlockEntity) -> Directi
     front
 }
 
-/// Breaks the block in front on a redstone pulse; its drops leave by the back.
 pub fn breaker(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     let before = bridge::entity(game, entity);
     let mut e = before.clone();
@@ -221,7 +204,7 @@ pub fn breaker(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     t.scheduled_tick = saved.sched;
     t.buffer = saved.buffer;
     let ahead = offset(pos, front);
-    // Rolled only on the pulse that breaks it.
+
     let broken = if on && !t.flags.powered && !t.flags.active {
         let block = game.native_block(ahead);
         let breaks = !unbreakable(&block) && !block.starts_with("rustpower_2:frame");
@@ -266,7 +249,6 @@ pub fn igniter(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     bridge::store(game, &before, &e, entity);
 }
 
-/// The deployer places the first block item it holds in the space ahead.
 pub fn deployer(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     let before = bridge::entity(game, entity);
     let mut e = before.clone();

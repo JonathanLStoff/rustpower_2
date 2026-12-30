@@ -1,8 +1,3 @@
-//! Written by gen_content.py from the original's vawt.obj and windmill.obj: the rotors of the wind
-//! turbine with their axis upright.
-
-/// A face: its corners in 256ths of a block, its part of the sheet in pixels of 256, and whether
-/// it is dyed red.
 pub type Blade = ([[i16; 3]; 4], [i16; 4], bool);
 
 #[rustfmt::skip]

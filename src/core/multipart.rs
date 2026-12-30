@@ -1,17 +1,11 @@
-//! Sub-voxel multipart infrastructure: `CoverLib` tables and placement validator, `TileCoverable`
-//! bounds/strength/harvest rules and the `TileCovered` cover store (29 slots: 6 faces, 8 corners,
-//! 12 strips, 3 posts). Pure data; no engine calls.
-
 use super::foundation::PacketError;
 use super::traits::{Coverable, Multipart};
 use rekkit_core::inventory::ItemStack;
 use std::collections::HashMap;
 
-/// Number of cover slots on a tile.
 pub const COVER_SLOTS: usize = 29;
 const SLOT_MASK: u32 = (1 << 29) - 1;
 
-/// Slot ranges: faces 0..6, corners 6..14, strips 14..26, posts 26..29.
 pub fn is_face(side: usize) -> bool {
     side < 6
 }
@@ -19,7 +13,6 @@ pub fn is_post(side: usize) -> bool {
     (26..29).contains(&side)
 }
 
-/// Item damage -> packed cover data (material in low byte, shape class in higher bytes).
 pub fn damage_to_cover_data(dmg: i32) -> i32 {
     let hd = dmg >> 8;
     let mut cn = dmg & 0xFF;
@@ -60,7 +53,6 @@ pub fn damage_to_cover_data(dmg: i32) -> i32 {
     cn
 }
 
-/// Packed cover data -> item damage of the cover plate item for the slot.
 pub fn cover_value_to_damage(side: usize, cov: i32) -> i32 {
     let hd = cov >> 8;
     let mut cn = cov & 0xFF;
@@ -117,28 +109,26 @@ pub fn cover_value_to_damage(side: usize, cov: i32) -> i32 {
     cn
 }
 
-/// Face mask (bits 0..6) touching corner `cn` (0..8).
 pub fn corner_to_cover_mask(cn: usize) -> u32 {
     [21, 25, 37, 41, 22, 26, 38, 42][cn.min(7)]
 }
-/// Corner mask (8 bits) touched by face `cn`.
+
 pub fn cover_to_corner_mask(cn: usize) -> u32 {
     [15, 240, 85, 170, 51, 204][cn.min(5)]
 }
-/// Strip mask (12 bits) touched by face `cn`.
+
 pub fn cover_to_strip_mask(cn: usize) -> u32 {
     [15, 3840, 337, 674, 1076, 2248][cn.min(5)]
 }
-/// Corner mask touched by strip `sn` (0..12).
+
 pub fn strip_to_corner_mask(sn: usize) -> u32 {
     [5, 10, 3, 12, 17, 34, 68, 136, 80, 160, 48, 192][sn.min(11)]
 }
-/// Face mask touched by strip `sn`.
+
 pub fn strip_to_cover_mask(sn: usize) -> u32 {
     [5, 9, 17, 33, 20, 24, 36, 40, 6, 10, 18, 34][sn.min(11)]
 }
 
-/// Thickness in blocks of the cover in `side` with packed value `cov`.
 pub fn thickness(side: usize, cov: i32) -> f32 {
     match thickness_quanta(side, cov) {
         0 => 1.0,
@@ -146,7 +136,6 @@ pub fn thickness(side: usize, cov: i32) -> f32 {
     }
 }
 
-/// Thickness in 1/8 units; 0 means a full block (the Java default case).
 pub fn thickness_quanta(side: usize, cov: i32) -> i32 {
     let h = cov >> 8;
     if side < 6 {
@@ -182,7 +171,6 @@ pub fn thickness_quanta(side: usize, cov: i32) -> i32 {
     }
 }
 
-/// Selection bounds `[x1,y1,z1,x2,y2,z2]` of cover slot `part` (`TileCoverable.setPartBounds`).
 pub fn part_bounds(part: usize, cov: i32) -> [f32; 6] {
     let th = if thickness_quanta(part, cov) == 0 {
         1.0
@@ -223,7 +211,6 @@ pub fn part_bounds(part: usize, cov: i32) -> [f32; 6] {
     }
 }
 
-/// Port of `CoverLib.PlacementValidator`; `covm` is the occupied-slot mask, `covs` the packed values.
 struct Validator<'a> {
     sidemask: u32,
     cornermask: u32,
@@ -525,7 +512,6 @@ impl<'a> Validator<'a> {
     }
 }
 
-/// `CoverLib.checkPlacement`: may these covers coexist with connections `cons` (face mask)?
 pub fn check_placement(covm: u32, covs: &[i16; COVER_SLOTS], cons: u32, jacket: bool) -> bool {
     Validator {
         sidemask: 0,
@@ -539,21 +525,19 @@ pub fn check_placement(covm: u32, covs: &[i16; COVER_SLOTS], cons: u32, jacket: 
     .check(cons, jacket)
 }
 
-/// Registered cover material (`CoverLib.addMaterial`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct CoverMaterial {
     pub block: String,
     pub meta: u16,
     pub name: String,
     pub desc: String,
-    /// Minimum saw sharpness needed to cut it.
+
     pub hardness: i32,
     pub transparent: bool,
-    /// Mining hardness; negative means unbreakable.
+
     pub mining_hardness: f32,
 }
 
-/// Material table indexed by the low byte of a cover value.
 #[derive(Default, Clone, Debug)]
 pub struct CoverLib {
     materials: HashMap<u8, CoverMaterial>,
@@ -568,7 +552,7 @@ impl CoverLib {
     pub fn material(&self, n: u8) -> Option<&CoverMaterial> {
         self.materials.get(&n)
     }
-    /// Material number for a block/meta pair.
+
     pub fn material_for(&self, block: &str, meta: u16) -> Option<u8> {
         self.index.get(&(block.to_string(), meta)).copied()
     }
@@ -583,13 +567,11 @@ impl CoverLib {
     }
 }
 
-/// `TileCoverable.isSideNormal` shape test: only full-face thickness classes count.
 pub fn cover_is_normal(cov: i32, transparent: bool) -> bool {
     let n = cov >> 8;
     !transparent && (n < 3 || (6..=9).contains(&n))
 }
 
-/// `TileCoverable.getPartStrength`; `strength` and `can_harvest` come from the engine.
 pub fn part_strength(mining_hardness: f32, can_harvest: bool, strength_vs_block: f32) -> f32 {
     if mining_hardness < 0.0 {
         0.0
@@ -600,12 +582,11 @@ pub fn part_strength(mining_hardness: f32, can_harvest: bool, strength_vs_block:
     }
 }
 
-/// Cover store of a multipart block (`TileCovered`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct TileCovered {
     pub cover_sides: u32,
     pub covers: [i16; COVER_SLOTS],
-    /// True after a change; the engine layer clears it when it re-sends/re-renders the tile.
+
     pub dirty: bool,
 }
 
@@ -624,7 +605,6 @@ impl TileCovered {
         self.cover_sides == 0
     }
 
-    /// Item stacks dropped when the whole block is harvested; `convert` maps (slot, cover) to a plate item.
     pub fn harvest_contents(
         &self,
         convert: impl Fn(usize, i32) -> Option<ItemStack>,
@@ -635,13 +615,11 @@ impl TileCovered {
             .collect()
     }
 
-    /// Bounds of an occupied part.
     pub fn part_bounds(&self, part: usize) -> Option<[f32; 6]> {
         (part < COVER_SLOTS && self.cover_sides & (1 << part) != 0)
             .then(|| part_bounds(part, self.covers[part] as i32))
     }
 
-    /// NBT body: `cvm` and `cvs` (little-endian shorts for each set slot).
     pub fn to_nbt(&self) -> (i32, Vec<u8>) {
         let mut b = Vec::new();
         for i in 0..COVER_SLOTS {
@@ -669,7 +647,6 @@ impl TileCovered {
         t
     }
 
-    /// Tile description packet body (UVLC values; mask then each cover).
     pub fn write_packet(&self, out: &mut Vec<u8>) {
         super::foundation::write_uvlc(out, self.cover_sides as u64);
         for i in 0..COVER_SLOTS {
@@ -737,8 +714,7 @@ impl Multipart for TileCovered {
     fn is_side_solid(&self, side: i32) -> bool {
         (0..32).contains(&side) && self.cover_sides & (1 << side) > 0
     }
-    /// Transparency needs the material table, so this treats covers as opaque; use
-    /// [`cover_is_normal`] with a [`CoverLib`] for the exact answer.
+
     fn is_side_normal(&self, side: i32) -> bool {
         self.is_side_solid(side) && cover_is_normal(self.cover(side), false)
     }
@@ -747,11 +723,6 @@ impl Multipart for TileCovered {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
-// BlockExtended / BlockMultipart / BlockCoverable / TileAppliance
-// ---------------------------------------------------------------------------------------------
-
-/// `BlockExtended.tileEntityMap`: sub-tile metadata (0..16) to a tile kind.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TileMap<K: Clone> {
     kinds: [Option<K>; 16],
@@ -766,19 +737,18 @@ impl<K: Clone> Default for TileMap<K> {
 }
 
 impl<K: Clone> TileMap<K> {
-    /// `addTileEntityMapping(md, cl)`; out-of-range metadata is ignored.
+
     pub fn add_tile_entity_mapping(&mut self, md: usize, kind: K) {
         if md < 16 {
             self.kinds[md] = Some(kind);
         }
     }
-    /// `createTileEntity(world, md)`: `None` when nothing is mapped.
+
     pub fn create_tile_entity(&self, md: usize) -> Option<K> {
         self.kinds.get(md).cloned().flatten()
     }
 }
 
-/// Axis-aligned box `[min_x, min_y, min_z, max_x, max_y, max_z]` in block-local or world space.
 pub type Aabb = [f64; 6];
 
 fn offset(b: [f32; 6], x: i32, y: i32, z: i32) -> Aabb {
@@ -792,7 +762,6 @@ fn offset(b: [f32; 6], x: i32, y: i32, z: i32) -> Aabb {
     ]
 }
 
-/// Result of a ray test against one box: hit point, hit face (0..6, MC side order) and distance^2.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RayHit {
     pub point: [f64; 3],
@@ -800,7 +769,6 @@ pub struct RayHit {
     pub dist_sq: f64,
 }
 
-/// Segment `src -> dst` against a box (`Block.collisionRayTrace`); the nearest entry point.
 pub fn ray_box(b: &Aabb, src: [f64; 3], dst: [f64; 3]) -> Option<RayHit> {
     let d = [dst[0] - src[0], dst[1] - src[1], dst[2] - src[2]];
     let (mut t0, mut t1) = (0.0f64, 1.0f64);
@@ -814,7 +782,7 @@ pub fn ray_box(b: &Aabb, src: [f64; 3], dst: [f64; 3]) -> Option<RayHit> {
             continue;
         }
         let (mut ta, mut tb) = ((lo - src[a]) / d[a], (hi - src[a]) / d[a]);
-        // faces: axis 0 -> 4 (-x) / 5 (+x); axis 1 -> 0 / 1; axis 2 -> 2 / 3
+
         let (mut fa, mut fb) = match a {
             0 => (4, 5),
             1 => (0, 1),
@@ -835,7 +803,7 @@ pub fn ray_box(b: &Aabb, src: [f64; 3], dst: [f64; 3]) -> Option<RayHit> {
     }
     let point = [src[0] + d[0] * t0, src[1] + d[1] * t0, src[2] + d[2] * t0];
     let dist_sq = (0..3).map(|i| (point[i] - src[i]).powi(2)).sum();
-    // A segment that starts inside the box has no entry face; vanilla reports no hit.
+
     (side != usize::MAX).then_some(RayHit {
         point,
         side,
@@ -843,23 +811,21 @@ pub fn ray_box(b: &Aabb, src: [f64; 3], dst: [f64; 3]) -> Option<RayHit> {
     })
 }
 
-/// What a multipart tile exposes to `BlockMultipart` (`TileMultipart` / `TileCoverable`).
 pub trait MultipartTile {
-    /// Bit per part that can be hit / highlighted.
+
     fn parts_mask(&self) -> u32;
-    /// Bit per part that collides.
+
     fn solid_parts_mask(&self) -> u32;
-    /// Local bounds of a part.
+
     fn part_bounds(&self, part: usize) -> Option<[f32; 6]>;
     fn part_strength(&self, part: usize) -> f32;
-    /// `onHarvestPart`: remove the part and return its drops; empties report through `block_empty`.
+
     fn harvest_part(&mut self, part: usize) -> Vec<ItemStack>;
     fn block_empty(&self) -> bool;
-    /// `getBlockDropped` for the whole block.
+
     fn harvest_contents(&self) -> Vec<ItemStack>;
 }
 
-/// `BlockMultipart.a(world,x,y,z,ray)`: nearest part along the ray; ties keep the first part.
 pub fn trace_parts<T: MultipartTile>(
     t: &T,
     pos: [i32; 3],
@@ -886,7 +852,6 @@ fn boxes_overlap(a: &Aabb, b: &Aabb) -> bool {
     (0..3).all(|i| a[i] < b[i + 3] && a[i + 3] > b[i])
 }
 
-/// `computeCollidingBoxes`: every solid part whose box overlaps `query` (world space).
 pub fn colliding_boxes<T: MultipartTile>(t: &T, pos: [i32; 3], query: &Aabb) -> Vec<Aabb> {
     let mut out = Vec::new();
     let mut pm = t.solid_parts_mask();
@@ -903,14 +868,13 @@ pub fn colliding_boxes<T: MultipartTile>(t: &T, pos: [i32; 3], query: &Aabb) -> 
     out
 }
 
-/// Outcome of `removeBlockByPlayer`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum RemoveOutcome {
-    /// Client side: report success, change nothing.
+
     Client,
-    /// No part under the cursor: vanilla keeps the block.
+
     Nothing,
-    /// One part came off; the block stays unless `block_removed`.
+
     Part {
         part: usize,
         drops: Vec<ItemStack>,
@@ -918,9 +882,6 @@ pub enum RemoveOutcome {
     },
 }
 
-/// `BlockMultipart.removeBlockByPlayer`: harvest only the part the player is looking at. The block
-/// is never removed by the engine itself (Java returns false); `block_removed` is set when the
-/// last part left and `TileCoverable.deleteBlock` clears it.
 pub fn remove_block_by_player<T: MultipartTile>(
     t: &mut T,
     pos: [i32; 3],
@@ -942,8 +903,6 @@ pub fn remove_block_by_player<T: MultipartTile>(
     }
 }
 
-/// `BlockExtended.removeBlockByPlayer` (non-multipart tiles): drops only when the player can
-/// harvest and is not in creative; the block is always removed.
 pub fn extended_drops(
     contents: Vec<ItemStack>,
     can_harvest: bool,
@@ -956,18 +915,14 @@ pub fn extended_drops(
     }
 }
 
-/// `BlockMultipart.getBlockDropped` (via `BlockExtended`): all contents of the tile.
 pub fn get_block_dropped<T: MultipartTile>(t: &T) -> Vec<ItemStack> {
     t.harvest_contents()
 }
 
-/// `BlockCoverable.isBlockSolidOnSide`.
 pub fn is_block_solid_on_side(tile: Option<&dyn Multipart>, side: usize) -> bool {
     tile.is_some_and(|t| t.is_side_normal(side as i32))
 }
 
-/// `BlockCoverable.getExplosionResistance`: the struck cover's block resistance when the ray from
-/// the explosion hits a part, else the block default.
 pub fn explosion_resistance<T: MultipartTile>(
     t: Option<&T>,
     pos: [i32; 3],
@@ -988,7 +943,7 @@ pub fn explosion_resistance<T: MultipartTile>(
 }
 
 impl TileCovered {
-    /// `TileCoverable.getPartStrength`: `cover_hardness` is the material's mining hardness.
+
     pub fn part_strength_of(
         &self,
         part: usize,
@@ -1007,16 +962,12 @@ impl TileCovered {
         part_strength(lib.mining_hardness(m), can_harvest, svb)
     }
 
-    /// `onHarvestPart`: take the cover off, returning its (slot, cover) for the caller to convert
-    /// into a plate item.
     pub fn harvest_part_raw(&mut self, part: usize) -> Option<(usize, i32)> {
         let c = self.try_remove_cover(part as i32);
         (c >= 0).then_some((part, c))
     }
 }
 
-/// Adapter binding a [`TileCovered`] to a [`CoverLib`] and plate conversion so it satisfies
-/// [`MultipartTile`].
 pub struct CoveredView<'a, F: Fn(usize, i32) -> Option<ItemStack>> {
     pub tile: &'a mut TileCovered,
     pub lib: &'a CoverLib,
@@ -1053,13 +1004,10 @@ impl<F: Fn(usize, i32) -> Option<ItemStack>> MultipartTile for CoveredView<'_, F
     }
 }
 
-/// Sub id of the appliance tile description packet.
 pub const APPLIANCE_SUB_ID: u8 = 7;
 
-/// Light level of an active appliance.
 pub const APPLIANCE_ACTIVE_LIGHT: u8 = 13;
 
-/// `TileAppliance`: yaw-facing (0..3) and an active flag, carried by frames and packets.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TileAppliance {
     pub rotation: u8,
@@ -1067,7 +1015,7 @@ pub struct TileAppliance {
 }
 
 impl TileAppliance {
-    /// `onBlockPlaced`: `floor(yaw * 4 / 360 + 0.5) & 3`.
+
     pub fn on_block_placed(&mut self, player_yaw: f32) {
         self.rotation = ((player_yaw * 4.0 / 360.0 + 0.5).floor() as i32 & 3) as u8;
     }
@@ -1078,7 +1026,7 @@ impl TileAppliance {
             0
         }
     }
-    /// NBT bytes `(ps, rot)`.
+
     pub fn to_nbt(&self) -> (u8, u8) {
         (self.active as u8, self.rotation)
     }
@@ -1088,7 +1036,7 @@ impl TileAppliance {
             active: ps > 0,
         }
     }
-    /// `writeToPacket` body: rotation, state.
+
     pub fn write_body(&self) -> Vec<u8> {
         vec![self.rotation, self.active as u8]
     }
@@ -1105,7 +1053,7 @@ impl TileAppliance {
             )),
         }
     }
-    /// Tile description packet (sub id 7) for the client.
+
     pub fn tile_packet(&self, x: i32, y: i32, z: i32) -> super::traits::Packet211TileDesc {
         super::traits::Packet211TileDesc {
             sub_id: APPLIANCE_SUB_ID,
@@ -1115,7 +1063,7 @@ impl TileAppliance {
             body: self.write_body(),
         }
     }
-    /// `handlePacket`: ignores other sub ids; true when the tile needs a re-render.
+
     pub fn handle_packet(&mut self, p: &super::traits::Packet211TileDesc) -> bool {
         if p.sub_id != APPLIANCE_SUB_ID {
             return false;
@@ -1126,7 +1074,7 @@ impl TileAppliance {
 }
 
 impl super::traits::FrameSupport for TileAppliance {
-    /// `getFramePacket`: sub id byte then the body.
+
     fn frame_packet(&self) -> Vec<u8> {
         let mut v = vec![APPLIANCE_SUB_ID];
         v.extend(self.write_body());
@@ -1163,19 +1111,19 @@ mod tests {
     #[test]
     fn opposite_faces_fit_until_full() {
         let mut t = TileCovered::default();
-        assert!(t.try_add_cover(0, 2 << 8)); // half slab bottom
-        assert!(t.try_add_cover(1, 2 << 8)); // half slab top: 4+4 ok
+        assert!(t.try_add_cover(0, 2 << 8));
+        assert!(t.try_add_cover(1, 2 << 8));
         let mut u = TileCovered::default();
         assert!(u.try_add_cover(0, 2 << 8));
-        assert!(u.can_add_cover(1, 6 << 8)); // 4+3 fits
+        assert!(u.can_add_cover(1, 6 << 8));
     }
 
     #[test]
     fn impinging_faces_rejected() {
         let mut t = TileCovered::default();
         assert!(t.try_add_cover(0, 2 << 8));
-        assert!(!t.can_add_cover(1, 7 << 8)); // 4+5 > 8
-        assert!(!t.can_add_cover(0, 0)); // occupied
+        assert!(!t.can_add_cover(1, 7 << 8));
+        assert!(!t.can_add_cover(0, 0));
     }
 
     #[test]
@@ -1225,8 +1173,8 @@ mod tests {
 
     fn slab_tile() -> TileCovered {
         let mut t = TileCovered::default();
-        assert!(t.try_add_cover(0, 2 << 8)); // bottom half slab
-        assert!(t.try_add_cover(1, 0)); // top thin plate
+        assert!(t.try_add_cover(0, 2 << 8));
+        assert!(t.try_add_cover(1, 0));
         t
     }
 
@@ -1250,11 +1198,11 @@ mod tests {
             can_harvest: true,
             strength_vs_block: 1.0,
         };
-        // from above, straight down: top plate (part 1) first
+
         let h = trace_parts(&v, [0, 0, 0], [0.5, 2.0, 0.5], [0.5, -1.0, 0.5]).unwrap();
         assert_eq!(h.0, 1);
         assert_eq!(h.1.side, 1);
-        // from the side at mid height only the bottom slab (y<0.5) is hit
+
         let h = trace_parts(&v, [0, 0, 0], [-1.0, 0.25, 0.5], [2.0, 0.25, 0.5]).unwrap();
         assert_eq!(h.0, 0);
         assert_eq!(h.1.side, 4);

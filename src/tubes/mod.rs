@@ -1,5 +1,3 @@
-//! RustPower 2 pneumatic tube subtypes.
-
 pub mod ends;
 pub mod joins;
 pub mod redstone_tube;

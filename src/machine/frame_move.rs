@@ -1,13 +1,6 @@
-//! Support frames, moving-frame placeholders and the pick/drop world edits
-//! (`TileFrameTube.rebuildSticky`, `TileFrameMoving`, `TileMotor.pickFrame/dropFrame`).
-//!
-//! Pure logic over [`MoveWorld`]; the engine layer implements the world.
-
 use super::frame::{drive_side, FrameLink, FrameSolver, FrameWorld, MotorState};
 use crate::core::spatial::WorldCoord;
 
-/// `TileFrameTube.rebuildSticky`: a side is sticky when it has no cover, or the
-/// cover's class (`cover >> 8`) is 1 or 4.
 pub fn rebuild_sticky(cover_sides: u8, covers: &[i32; 6]) -> u8 {
     let mut ss = 0u8;
     for (i, cover) in covers.iter().enumerate() {
@@ -20,7 +13,6 @@ pub fn rebuild_sticky(cover_sides: u8, covers: &[i32; 6]) -> u8 {
     ss
 }
 
-/// `TileFrameTube.canAddCover`: only cover classes 0, 1, 3, 4 on a free side 0..=5.
 pub fn frame_can_add_cover(cover_sides: u8, side: i32, cover: i32) -> bool {
     if !(0..=5).contains(&side) {
         return false;
@@ -28,7 +20,6 @@ pub fn frame_can_add_cover(cover_sides: u8, side: i32, cover: i32) -> bool {
     matches!(cover >> 8, 0 | 1 | 3 | 4) && cover_sides & (1 << side) == 0
 }
 
-/// `IFrameLink` of a support frame: links out through its sticky sides, accepts on all.
 pub fn support_frame_link(sticky: u8, linkset: Option<WorldCoord>) -> FrameLink {
     FrameLink {
         moving: false,
@@ -38,21 +29,20 @@ pub fn support_frame_link(sticky: u8, linkset: Option<WorldCoord>) -> FrameLink 
     }
 }
 
-/// A block in transit (`TileFrameMoving`): id, metadata and tile payload preserved.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct MovingFrame {
     pub block_id: u32,
     pub meta: u8,
     pub motor: WorldCoord,
-    /// Serialized tile entity (NBT), carried unchanged.
+
     pub tile: Option<Vec<u8>>,
-    /// Carried as an opaque crate (tile not `IFrameSupport`, or FrameAlwaysCrate).
+
     pub crate_: bool,
     pub last_move_pos: u8,
 }
 
 impl MovingFrame {
-    /// `setContents`.
+
     pub fn new(
         block_id: u32,
         meta: u8,
@@ -72,7 +62,6 @@ impl MovingFrame {
         }
     }
 
-    /// Placeholder link: moving, joins nothing new, belongs to its motor.
     pub fn link(&self) -> FrameLink {
         FrameLink {
             moving: true,
@@ -82,7 +71,6 @@ impl MovingFrame {
         }
     }
 
-    /// `setPartBounds`: unit cube offset by `scaled` along `move_dir`.
     pub fn bounds(move_dir: i32, scaled: f32) -> [f32; 6] {
         let mut b = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
         let (axis, sign) = match move_dir {
@@ -99,23 +87,20 @@ impl MovingFrame {
     }
 }
 
-/// World mutation the pick/drop needs; the engine layer implements it.
 pub trait MoveWorld: FrameWorld {
-    /// Set a block to air without drops.
+
     fn clear_block(&mut self, wc: WorldCoord);
-    /// Remove and return block id, metadata, tile payload, and whether the tile is `IFrameSupport`.
+
     fn take_block(&mut self, wc: WorldCoord) -> (u32, u8, Option<Vec<u8>>, bool);
     fn set_placeholder(&mut self, wc: WorldCoord, mf: MovingFrame);
     fn placeholder(&self, wc: WorldCoord) -> Option<MovingFrame>;
-    /// Replace whatever is at `dest` (a placeholder or air) with the real block and tile.
+
     fn place_block(&mut self, dest: WorldCoord, id: u32, meta: u8, tile: Option<Vec<u8>>);
-    /// `IFrameSupport.onFramePickup` / `onFrameDrop`.
+
     fn frame_pickup(&mut self, _wc: WorldCoord) {}
     fn frame_drop(&mut self, _wc: WorldCoord) {}
 }
 
-/// `TileMotor.pickFrame`: solve, clear what is in the way, swap every frame block for a
-/// placeholder and start the move. Returns false (nothing changed) if it cannot move.
 pub fn pick_frame<W: MoveWorld>(
     world: &mut W,
     motor: &mut MotorState,
@@ -155,7 +140,6 @@ pub fn pick_frame<W: MoveWorld>(
     true
 }
 
-/// `TileMotor.dropFrame`: re-instantiate every carried block, one step on if `fw`.
 pub fn drop_frame<W: MoveWorld>(world: &mut W, motor: &mut MotorState, pos: WorldCoord, fw: bool) {
     let set = {
         let mut fs = FrameSolver::new(&*world, pos.coord_step(motor.frame_side()), pos, -1);
@@ -194,7 +178,7 @@ mod tests {
 
     #[derive(Default)]
     struct W {
-        blocks: HashMap<WorldCoord, (u32, bool)>, // id, is frame
+        blocks: HashMap<WorldCoord, (u32, bool)>,
         holders: HashMap<WorldCoord, MovingFrame>,
     }
     impl FrameWorld for W {
@@ -273,9 +257,9 @@ mod tests {
         for x in 1..=2 {
             w.blocks.insert(WorldCoord::new(x, 64, 0), (7, true));
         }
-        // block in the way of the destination gets cleared
+
         let pos = WorldCoord::new(0, 64, 0);
-        let mut m = MotorState::new(4 << 2); // frame on side 5 (+x)
+        let mut m = MotorState::new(4 << 2);
         assert!(pick_frame(&mut w, &mut m, pos, 1000, false));
         assert!(m.active && m.move_pos == 0);
         let dir = m.move_dir;

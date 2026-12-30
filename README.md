@@ -21,7 +21,7 @@ Clean-room Rust implementation for the Horizon engine inspired by classic **RedP
 
 ## Installing
 
-Install `rustpower_2` from the **Horizon Launcher** Mods browser or download the latest `.hmod` release from [`JonathanLStoff/rekkit` releases](https://github.com/JonathanLStoff/rekkit/releases/tag/rustpower_2) and place it in `horizon-native-mods/`.
+Install `rustpower_2` from the **Horizon Launcher** Mods browser or download the latest `.hmod` release from [Releases](https://github.com/JonathanLStoff/rustpower_2/releases/latest) and place it in `horizon-native-mods/`.
 
 ## Building from Source
 

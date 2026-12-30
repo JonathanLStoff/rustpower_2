@@ -1,6 +1,3 @@
-//! Every screen of the mod in one place, free of the engine: what it draws over its slots, which
-//! button a click is, what that button changes, and the data slots the screen reads.
-
 use crate::control::display::{COLS, ROWS};
 use crate::control::panel;
 use crate::machine::filter::PAINT_COLORS;
@@ -14,10 +11,9 @@ const WHITE: u32 = 0x00FF_FFFF;
 const GREEN: u32 = 0x0000_FF00;
 const VANILLA_BUTTON: &str = "gui/sprites/widget/button";
 
-/// One thing to draw, positioned from the screen's top left in GUI pixels.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Op {
-    /// The part `src` (`[x, y, w, h]`) of a texture, tinted `rgb`, over `dst`.
+
     Sprite {
         name: &'static str,
         src: [f32; 4],
@@ -33,12 +29,11 @@ pub enum Op {
         at: [f32; 2],
         rgb: u32,
         shadow: bool,
-        /// `at` is the middle of the line, not its left end.
+
         centered: bool,
     },
 }
 
-/// The drawing of one screen, over its own texture.
 struct Page {
     texture: &'static str,
     ops: Vec<Op>,
@@ -54,7 +49,6 @@ impl Page {
         page
     }
 
-    /// The `size` part of the texture at `src`, unscaled at `at`.
     fn part(&mut self, at: [f32; 2], src: [f32; 2], size: [f32; 2]) {
         if size[0] > 0.0 && size[1] > 0.0 {
             self.ops.push(Op::Sprite {
@@ -66,13 +60,11 @@ impl Page {
         }
     }
 
-    /// A gauge filled `n` pixels up from `bottom`; its full 48-pixel bar starts at `src`.
     fn gauge(&mut self, x: f32, bottom: f32, n: i32, src: [f32; 2], wide: f32) {
         let n = n.clamp(0, 48) as f32;
         self.part([x, bottom - n], [src[0], src[1] + 48.0 - n], [wide, n]);
     }
 
-    /// The charge and flow gauges, 7 apart, with their "enough" lights 56 above the bottom.
     fn power(&mut self, x: f32, bottom: f32, d: &[i32], src: [f32; 2], light: [f32; 2]) {
         let (charge, flow) = (slot(d, 0), slot(d, 1));
         self.gauge(x, bottom, charge_scaled(charge), src, 5.0);
@@ -86,7 +78,6 @@ impl Page {
         }
     }
 
-    /// A paint colour's 4x4 swatch, or the `none` part of the texture for no colour.
     fn paint(&mut self, at: [f32; 2], color: i32, none: [f32; 2]) {
         let rgb = usize::try_from(color - 1)
             .ok()
@@ -115,7 +106,6 @@ impl Page {
         self.text("Inventory", inventory, LABEL, false);
     }
 
-    /// A vanilla button: the two ends of its wide sprite.
     fn button(&mut self, [x, y, w, h]: [f32; 4], label: &str) {
         let half = w / 2.0;
         for (from, to) in [(0.0, x), (200.0 - half, x + half)] {
@@ -134,12 +124,10 @@ fn slot(data: &[i32], i: usize) -> i32 {
     data.get(i).copied().unwrap_or(0)
 }
 
-/// `BluePowerEndpoint.getChargeScaled(48)`; the charge is in tenths of a volt.
 fn charge_scaled(charge: i32) -> i32 {
     (48 * charge / 1000).min(48)
 }
 
-/// The six buttons of a counter row or the timer: left end and label.
 fn row(labels: [&'static str; 6]) -> [(f32, &'static str); 6] {
     std::array::from_fn(|i| (10.0 + (208 * i / 6) as f32, labels[i]))
 }
@@ -150,17 +138,16 @@ const TIMER_STEPS: [i64; 6] = [-200, -20, -1, 1, 20, 200];
 const TIMER_Y: f32 = 50.0;
 const COUNTER_LABELS: [&str; 6] = ["-25", "-5", "-1", "+1", "+5", "+25"];
 const COUNTER_STEPS: [i64; 6] = [-25, -5, -1, 1, 5, 25];
-/// Each counter row: its top, the setting it changes, and its caption.
+
 const COUNTER_ROWS: [(f32, &str, &str); 3] = [
     (20.0, "max_count", "Maximum Count"),
     (55.0, "count_up", "Increment"),
     (90.0, "count_down", "Decrement"),
 ];
-/// `TileLogicPointer.interval` before anyone sets it.
+
 pub const DEFAULT_INTERVAL: i64 = 40;
 const MIN_INTERVAL: i64 = 4;
 
-/// The button of a row under `x`.
 fn row_click(x: f32) -> Option<i32> {
     (0..6).find(|&i| {
         let left = (10 + 208 * i / 6) as f32;
@@ -168,7 +155,6 @@ fn row_click(x: f32) -> Option<i32> {
     })
 }
 
-/// A count that may pass 16 bits, over two data slots.
 fn wide(value: i64) -> [i32; 2] {
     let v = value.clamp(0, i64::from(i32::MAX)) as i32;
     [i32::from(v as i16), i32::from((v >> 16) as i16)]
@@ -178,7 +164,6 @@ fn unwide(data: &[i32], i: usize) -> i32 {
     (slot(data, i) & 0xFFFF) | slot(data, i + 1) << 16
 }
 
-/// What screen `block` draws from its data slots. Empty for a block with none.
 pub fn draw(block: &str, data: &[i32], game_time: i64) -> Vec<Op> {
     let at = |i| slot(data, i);
     let name = block.strip_prefix("rustpower_2:").unwrap_or_default();
@@ -259,7 +244,7 @@ pub fn draw(block: &str, data: &[i32], game_time: i64) -> Vec<Op> {
             p
         }
         "seed_bag" => {
-            // The original draws the game's own trap screen.
+
             let mut p = Page::new("gui/container/dispenser", [176.0, 167.0]);
             p.titles("Seed Bag", 65.0, [8.0, 75.0]);
             p
@@ -407,7 +392,6 @@ pub fn draw(block: &str, data: &[i32], game_time: i64) -> Vec<Op> {
     page.ops
 }
 
-/// Where the assembler's template slot `i` is.
 fn template(i: i32) -> [f32; 2] {
     [
         8.0 + 18.0 * (i & 7) as f32,
@@ -424,7 +408,7 @@ fn cpu_page(data: &[i32]) -> Page {
         (bus, 118.0, 101.0),
     ] {
         for n in (0..8u8).filter(|n| bits >> n & 1 != 0) {
-            // The two halves of a row have switches of their own colour.
+
             let from = [227.0 + 12.0 * f32::from(n >> 2), 0.0];
             p.part([x + 12.0 * f32::from(n), y], from, [12.0, 32.0]);
         }
@@ -475,15 +459,13 @@ fn terminal_page(data: &[i32], game_time: i64) -> Page {
     p
 }
 
-/// Buttons no other module names.
 const MANAGER_MODE: i32 = 1;
 const MANAGER_PRIORITY: i32 = 3;
 const MANAGER_COLOR: i32 = 5;
 const ASSEMBLER_MODE: i32 = 1;
-/// Skip or use template slot `n`: `ASSEMBLER_SKIP + n`.
+
 const ASSEMBLER_SKIP: i32 = 16;
 
-/// The menu button under `at` on screen `block`.
 pub fn click(block: &str, data: &[i32], at: [f32; 2], right: bool) -> Option<i32> {
     let [x, y] = at;
     let back = i32::from(right);
@@ -527,8 +509,6 @@ pub fn click(block: &str, data: &[i32], at: [f32; 2], right: bool) -> Option<i32
     }
 }
 
-/// The assembler's template slots react to an empty hand themselves: the button for the slot
-/// under `at`, which has to be empty.
 pub fn template_click(block: &str, data: &[i32], [x, y]: [f32; 2]) -> Option<i32> {
     if block != "rustpower_2:assembler" || slot(data, 2) != 0 {
         return None;
@@ -555,18 +535,15 @@ fn set(nbt: &mut Nbt, key: &str, value: impl ToString) {
     nbt.insert(key.into(), value.to_string());
 }
 
-/// The assembler's skipped templates: all but the first until a template is set
-/// (`TileAssemble.skipSlots`). A slot holding a template is never skipped by default.
 pub fn skipped(nbt: &Nbt, filled: impl Fn(usize) -> bool) -> u16 {
     let chosen = number(nbt, "skip").unwrap_or(0xFFFE) as u16;
-    // Slots that held nothing when last looked at and do now are in use again.
+
     let known = number(nbt, "templates").unwrap_or(0) as u16;
     (0..16)
         .filter(|&i| filled(i) && known >> i & 1 == 0)
         .fold(chosen, |m, i| m & !(1 << i))
 }
 
-/// Remembers what `skipped` found.
 pub fn keep_skipped(nbt: &mut Nbt, filled: impl Fn(usize) -> bool) -> u16 {
     let skip = skipped(nbt, &filled);
     let now = (0..16).filter(|&i| filled(i)).fold(0u16, |m, i| m | 1 << i);
@@ -584,8 +561,6 @@ fn sorter(nbt: &Nbt) -> sorter_gui::SorterSettings {
     }
 }
 
-/// Button `id` pressed on `block`: changes its settings in `nbt`. `filled` says which of its
-/// slots hold something.
 pub fn press(block: &str, nbt: &mut Nbt, id: i32, filled: impl Fn(usize) -> bool) {
     let step = |id: i32, first: i32| if id == first { 1 } else { -1 };
     match block.strip_prefix("rustpower_2:").unwrap_or_default() {
@@ -657,13 +632,10 @@ pub fn press(block: &str, nbt: &mut Nbt, id: i32, filled: impl Fn(usize) -> bool
     }
 }
 
-/// A counter's setting, as `LogicStorageCounter` starts it.
 fn counted(nbt: &Nbt, key: &str) -> i64 {
     number(nbt, key).unwrap_or(if key == "max_count" { 10 } else { 1 })
 }
 
-/// One tick of the flow gauge: the last 32 ticks' "at least 60 V" as bits
-/// (`BluePowerEndpoint.iterate`).
 pub fn track_flow(nbt: &mut Nbt) {
     let Some(volts) = nbt.get("voltage").and_then(|v| v.parse::<f64>().ok()) else {
         return;
@@ -674,8 +646,6 @@ pub fn track_flow(nbt: &mut Nbt) {
     }
 }
 
-/// The data slots of `block`'s screen, from its saved state: for most `[charge, flow, ...]`.
-/// None for a block whose tick writes its own.
 pub fn data(block: &str, nbt: &Nbt, filled: impl Fn(usize) -> bool) -> Option<Vec<i32>> {
     let volts = nbt.get("voltage").and_then(|v| v.parse::<f64>().ok());
     let charge = (volts.unwrap_or(0.0) * 10.0).clamp(0.0, 32767.0) as i32;
@@ -688,7 +658,7 @@ pub fn data(block: &str, nbt: &Nbt, filled: impl Fn(usize) -> bool) -> Option<Ve
     match block.strip_prefix("rustpower_2:")? {
         "blulectric_furnace" | "blulectric_alloy_furnace" => of(&["cook"]),
         "battery_box" | "charging_bench" => of(&["stored"]),
-        // The address the sortron starts with is 4.
+
         "sortron" => Some(vec![number(nbt, "rbaddr").unwrap_or(4) as i32]),
         "wind_turbine" => of(&["wind"]),
         "item_detector" => of(&["mode"]),
@@ -730,7 +700,6 @@ mod tests {
 
     const EMPTY: fn(usize) -> bool = |_| false;
 
-    /// Clicks `at` and presses what is there, as the engine carries it to the server.
     fn use_screen(block: &str, nbt: &mut Nbt, at: [f32; 2], right: bool) -> Vec<i32> {
         let shown = data(block, nbt, EMPTY).unwrap();
         let id = click(block, &shown, at, right).expect("a button there");
@@ -754,10 +723,10 @@ mod tests {
         assert_eq!(texts(&draw(block, &shown, 0))[0], "Timer Interval: 2.000s");
         let shown = use_screen(block, &mut nbt, [120.0, 60.0], false);
         assert_eq!(texts(&draw(block, &shown, 0))[0], "Timer Interval: 2.050s");
-        // Ten seconds less stops at the shortest interval.
+
         let shown = use_screen(block, &mut nbt, [12.0, 60.0], false);
         assert_eq!(texts(&draw(block, &shown, 0))[0], "Timer Interval: 0.200s");
-        // Past what one data slot holds.
+
         nbt.insert("interval".into(), "70000".into());
         let shown = data(block, &nbt, EMPTY).unwrap();
         assert!(shown.iter().all(|&v| i16::try_from(v).is_ok()));
@@ -823,10 +792,10 @@ mod tests {
         let block = "rustpower_2:assembler";
         let mut nbt = Nbt::new();
         assert_eq!(skipped(&nbt, EMPTY), 0xFFFE);
-        // A template put in slot 2 is used; one put in slot 3 after that too.
+
         assert_eq!(keep_skipped(&mut nbt, |i| i == 2), 0xFFFA);
         assert_eq!(keep_skipped(&mut nbt, |i| i == 2 || i == 3), 0xFFF2);
-        // An empty slot clicked with an empty hand is a pause.
+
         let shown = data(block, &nbt, EMPTY).unwrap();
         let id = template_click(block, &shown, [28.0, 20.0]).unwrap();
         press(block, &mut nbt, id, EMPTY);

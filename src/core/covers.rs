@@ -1,9 +1,5 @@
-//! Cover items and blocks by name, and the parts one shared block holds (`CoverLib`'s materials,
-//! as `RedPowerBase` and `RedPowerWorld` number them).
-
 use super::multipart::{cover_value_to_damage, damage_to_cover_data, ray_box, TileCovered};
 
-/// The materials with their original numbers, which saved covers keep.
 const MATERIALS: [(u8, &str); 64] = [
     (0, "cobblestone"),
     (1, "stone"),
@@ -71,13 +67,10 @@ const MATERIALS: [(u8, &str); 64] = [
     (68, "copper_block"),
 ];
 
-/// The thicknesses the port has as items, with the plate's item damage class.
 const SIZES: [(i32, &str); 3] = [(0, "cover"), (16, "panel"), (17, "half")];
 
-/// The `facing` of a lone cover block in each face slot: it looks away from the face it lies on.
 const FACINGS: [&str; 6] = ["up", "down", "south", "north", "east", "west"];
 
-/// Every cover, panel and half block.
 pub fn ids() -> impl Iterator<Item = String> {
     SIZES.iter().flat_map(|(_, size)| {
         MATERIALS
@@ -86,7 +79,6 @@ pub fn ids() -> impl Iterator<Item = String> {
     })
 }
 
-/// A cover item's plate damage.
 pub fn damage(id: &str) -> Option<i32> {
     let (size, material) = id.strip_prefix("rustpower_2:")?.split_once('_')?;
     let class = SIZES.iter().find(|s| s.1 == size)?.0;
@@ -94,7 +86,6 @@ pub fn damage(id: &str) -> Option<i32> {
     Some(class << 8 | i32::from(number))
 }
 
-/// The item of the cover `cov` in `slot`.
 pub fn id(slot: usize, cov: i32) -> Option<String> {
     let damage = cover_value_to_damage(slot, cov);
     let size = SIZES.iter().find(|s| s.0 == damage >> 8)?.1;
@@ -105,14 +96,12 @@ pub fn id(slot: usize, cov: i32) -> Option<String> {
     Some(format!("rustpower_2:{size}_{material}"))
 }
 
-/// The slots and values of the covers in `tile`.
 pub fn parts(tile: &TileCovered) -> impl Iterator<Item = (usize, i32)> + '_ {
     let held = tile.covers.iter().enumerate();
     held.filter(|(slot, _)| tile.cover_sides & (1 << slot) != 0)
         .map(|(slot, &cov)| (slot, i32::from(cov)))
 }
 
-/// A lone cover block as a tile.
 pub fn lone(block: &str, facing: &str) -> Option<TileCovered> {
     let slot = FACINGS.iter().position(|&f| f == facing)?;
     let mut tile = TileCovered {
@@ -123,7 +112,6 @@ pub fn lone(block: &str, facing: &str) -> Option<TileCovered> {
     Some(tile)
 }
 
-/// The lone cover block, and its facing, that stands for a tile with one face cover.
 pub fn as_lone(tile: &TileCovered) -> Option<(String, &'static str)> {
     let mut held = parts(tile);
     let (slot, cov) = held.next()?;
@@ -133,7 +121,6 @@ pub fn as_lone(tile: &TileCovered) -> Option<(String, &'static str)> {
     Some((id(slot, cov)?, FACINGS.get(slot)?))
 }
 
-/// The part whose surface `point` (from the block's corner) is on, seen against `normal`.
 pub fn part_at(tile: &TileCovered, point: [f64; 3], normal: [i32; 3]) -> Option<usize> {
     let inside: [f64; 3] = std::array::from_fn(|i| point[i] - f64::from(normal[i]) * 0.01);
     parts(tile).map(|(slot, _)| slot).find(|&slot| {
@@ -143,7 +130,6 @@ pub fn part_at(tile: &TileCovered, point: [f64; 3], normal: [i32; 3]) -> Option<
     })
 }
 
-/// The first part a look from `eye` along `view` meets, both from the block's corner.
 pub fn looked_at(tile: &TileCovered, eye: [f64; 3], view: [f64; 3]) -> Option<usize> {
     let end: [f64; 3] = std::array::from_fn(|i| eye[i] + view[i] * 16.0);
     let distance = |slot: usize| {

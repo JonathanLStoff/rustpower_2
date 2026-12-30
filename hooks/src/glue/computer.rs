@@ -1,7 +1,3 @@
-// The computer: the processor with its backplane and Redbus, the terminal, the disk drive and
-// the IO expander. The domain's `control::rig` runs one tick; this finds what stands where and
-// writes back what it changed.
-
 use super::bridge;
 use super::world::{facing, offset, opposite};
 use crate::{Entity, Game};
@@ -17,13 +13,10 @@ use std::collections::{HashMap, HashSet};
 
 type Nbt = HashMap<String, String>;
 
-/// The longest cable run one search walks.
 const MAX_CABLES: usize = 1024;
-/// The disk drive's slot.
+
 const DISK: u32 = 0;
 
-/// The saved state of a device: its own, and what is on the disk in its slot, which the disk
-/// item itself carries.
 fn view(game: &Game, mut nbt: Nbt, disk: Option<&ItemStack>) -> Nbt {
     nbt.retain(|k, _| !k.starts_with("disk"));
     if let Some(stack) = disk {
@@ -33,7 +26,6 @@ fn view(game: &Game, mut nbt: Nbt, disk: Option<&ItemStack>) -> Nbt {
     nbt
 }
 
-/// Splits a device's new state into its own and its disk's; the disk's only when it was written.
 fn split(before: &Nbt, after: Nbt) -> (Nbt, Option<Nbt>) {
     let (mut disk, own): (Nbt, Nbt) = after.into_iter().partition(|(k, _)| k.starts_with("disk"));
     disk.remove("disk");
@@ -46,14 +38,12 @@ fn write_disk(stack: &mut ItemStack, disk: &Nbt) {
     bridge::set_custom_data(stack, disk, label);
 }
 
-/// The device's state at `pos`.
 fn load(game: &mut Game, pos: [i32; 3]) -> Option<Nbt> {
     let nbt = game.native_with_mod_block_entity(pos, |e| bridge::nbt(&e.nbt))?;
     let disk = game.item_slot(pos, DISK);
     Some(view(game, nbt, disk.as_ref()))
 }
 
-/// Changes the device's state at `pos`.
 fn change(game: &mut Game, pos: [i32; 3], f: impl FnOnce(&mut Nbt)) {
     let Some(before) = load(game, pos) else {
         return;
@@ -73,7 +63,6 @@ fn change(game: &mut Game, pos: [i32; 3], f: impl FnOnce(&mut Nbt)) {
     }
 }
 
-/// As `load` and `change`, for the entity being ticked.
 fn own_view(game: &Game, e: &Entity) -> Nbt {
     let disk = e.items.first().and_then(Option::as_ref);
     view(game, bridge::nbt(&e.nbt), disk)
@@ -94,11 +83,10 @@ fn is_cable(block: &str) -> bool {
     block == "rustpower_2:ribbon_cable"
 }
 
-/// The world around the computer at `pos`.
 struct Around<'a, 'g> {
     game: &'a mut Game<'g>,
     pos: [i32; 3],
-    /// Where the backplane runs: away from the front.
+
     back: Direction,
 }
 
@@ -121,7 +109,6 @@ impl Site for Around<'_, '_> {
         }
     }
 
-    /// Breadth first through ribbon cable, as `RedbusLib.getAddr`: the nearest device wins.
     fn device(&mut self, address: u8) -> Option<([i32; 3], Device)> {
         let mut seen = HashSet::from([self.pos]);
         let mut reached = vec![self.pos];
@@ -180,17 +167,14 @@ pub fn cpu(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     }
 }
 
-/// The terminal's characters in its data, in hex.
 const TEXT: &str = "fb";
 
-/// What clients get of a terminal: its characters.
 pub fn sent(entity: &Entity) -> Option<Compound> {
     let mut tag = Compound::default();
     tag.insert(TEXT.into(), entity.nbt.get(&TEXT.into())?.clone());
     Some(tag)
 }
 
-/// The terminal's characters on the client, as its screen reads them after the menu's numbers.
 pub fn text(host: &dyn ClientHost, pos: Option<[i32; 3]>) -> Vec<i32> {
     let read = || {
         let level = host.client_session().client_level()?;
@@ -200,7 +184,6 @@ pub fn text(host: &dyn ClientHost, pos: Option<[i32; 3]>) -> Vec<i32> {
     read().unwrap_or_default()
 }
 
-/// The terminal, the drive and the expander: their own tick, then what their screen shows.
 pub fn device(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     let before = own_view(game, entity);
     let Some(mut device) = Device::load(entity.id(), &before) else {
@@ -228,14 +211,13 @@ pub fn device(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     put(entity, &before, after);
     let bus_view = before.get("view").is_some_and(|v| v == "bus");
     let mut data = panel::device_data(&device, bus_view);
-    // A mod's menu carries 256 numbers: the characters go with the block entity (`sent`).
+
     data.truncate(panel::DISPLAY_HEAD);
     if entity.data != data {
         entity.data = data;
     }
 }
 
-/// Whether `block` puts lines on the bundled cables beside it.
 pub fn drives(block: &str) -> bool {
     matches!(
         block,
@@ -243,7 +225,6 @@ pub fn drives(block: &str) -> bool {
     )
 }
 
-/// What the expander or transceiver at `pos` puts on the 16 lines of the cable at its side `d`.
 pub fn output(game: &mut Game, pos: [i32; 3], d: Direction) -> u16 {
     if game.native_block(pos) == "rustpower_2:bus_transceiver" {
         return super::gates::transceiver(game, pos, d);
@@ -252,13 +233,10 @@ pub fn output(game: &mut Game, pos: [i32; 3], d: Direction) -> u16 {
     nbt.and_then(|n| n.get("wb")?.parse().ok()).unwrap_or(0)
 }
 
-/// What the 16 lines of the bundled cables beside `pos` carry: what other blocks put on them, and
-/// the insulated wires that are on.
 pub fn bundled(game: &mut Game, pos: [i32; 3]) -> u16 {
     bundled_at(game, pos, &Direction::ALL)
 }
 
-/// The same, for the cables at the sides `sides` alone.
 pub fn bundled_at(game: &mut Game, pos: [i32; 3], sides: &[Direction]) -> u16 {
     let mut seen = HashSet::from([pos]);
     let mut reached = vec![(pos, Wire::Cable(None))];
@@ -279,7 +257,7 @@ pub fn bundled_at(game: &mut Game, pos: [i32; 3], sides: &[Direction]) -> u16 {
                     let on = game.native_block_property(at, "powered");
                     lines |= u16::from(on.as_deref() == Some("true")) << color;
                 }
-                // Another colour's cable may still be reached through a plain one.
+
                 Some(to @ Wire::Cable(_))
                     if cable.joins(to) && reached.len() < MAX_CABLES && seen.insert(at) =>
                 {
@@ -292,7 +270,6 @@ pub fn bundled_at(game: &mut Game, pos: [i32; 3], sides: &[Direction]) -> u16 {
     lines
 }
 
-/// Sneaking with a screwdriver on a device opens its bus id panel.
 pub fn address(game: &mut Game, pos: [i32; 3], player: PlayerRef) -> bool {
     let block = game.native_block(pos);
     if !Device::is(&block) || block == "rustpower_2:cpu" {
@@ -304,7 +281,6 @@ pub fn address(game: &mut Game, pos: [i32; 3], player: PlayerRef) -> bool {
     game.open_menu(pos, player)
 }
 
-/// A plain click on a block with a screen, or on the drive; None leaves it to the game.
 pub fn click(
     game: &mut Game,
     pos: [i32; 3],
@@ -316,7 +292,7 @@ pub fn click(
         "rustpower_2:disk_drive" => {
             return drive(game, pos, held).then_some(InteractionResult::Success);
         }
-        // Neither the expander nor the sortron opens for a plain click.
+
         "rustpower_2:io_expander" | "rustpower_2:sortron" => return Some(InteractionResult::Pass),
         _ => {}
     }
@@ -331,7 +307,6 @@ pub fn click(
         .then_some(InteractionResult::Success)
 }
 
-/// A disk goes into an empty drive; any other click takes the disk out, unless the drive runs.
 fn drive(game: &mut Game, pos: [i32; 3], held: Option<&ItemStack>) -> bool {
     let inside = game.item_slot(pos, DISK);
     let Some(out) = inside else {

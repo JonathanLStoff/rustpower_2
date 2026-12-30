@@ -1,11 +1,6 @@
-//! What a pipe joins (`PipeLib.isConnected`): pipes on every side, a grate at its plate and a pump
-//! at its two ends.
-
 use crate::tubes::joins::named;
 use crate::Direction;
 
-/// Whether a pipe joins `other`, a block of ours at whose side `side` it is. None for a block
-/// that is not ours. `facing` is that block's own.
 pub fn joins(other: &str, side: Direction, facing: Option<&str>) -> Option<bool> {
     let name = other.strip_prefix("rustpower_2:")?;
     let at = |d: Direction| facing == Some(named(d));
@@ -17,8 +12,6 @@ pub fn joins(other: &str, side: Direction, facing: Option<&str>) -> Option<bool>
     })
 }
 
-/// Whether what a pipe joins there wears a flange of its own; a pipe `joined` on those sides
-/// (a bit for each direction) does where it turns or branches.
 pub fn has_flange(other: &str, joined: u8) -> bool {
     match other {
         "rustpower_2:grate" | "rustpower_2:pump" => true,

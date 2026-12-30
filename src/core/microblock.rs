@@ -1,25 +1,20 @@
-//! Microblock slicing rules (`CoverRecipe`) and the placement resolver (`CoverLib.getPlacement`).
-//! Pure data: the engine layer supplies the crafting grid and a "can this cover go there" query.
-
 use super::multipart::{cover_to_strip_mask, damage_to_cover_data, strip_to_cover_mask, CoverLib};
 
-/// One crafting-grid cell as `CoverRecipe.findResult` sees it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum GridItem {
-    /// Any handsaw; `sharpness` is `ItemHandsaw.getSharpness` (iron 0, gem 1, diamond 2).
+
     Saw { sharpness: i32 },
-    /// A cover plate item with its damage value (`type << 8 | material`).
+
     CoverPlate { damage: i32 },
-    /// Any other item; `block`/`meta` is its block identity if it is one.
+
     Other { block: String, meta: u16 },
 }
 
-/// Recipe output.
 #[derive(Clone, Debug, PartialEq)]
 pub enum RecipeResult {
-    /// `count` cover plates of damage `ty << 8 | mat`.
+
     Cover { count: i32, ty: i32, mat: u8 },
-    /// The full source block of material `mat` (`CoverLib.getItemStack`).
+
     Block { mat: u8 },
 }
 
@@ -31,7 +26,6 @@ fn cover(count: i32, ty: i32, mat: i32) -> Option<RecipeResult> {
     })
 }
 
-/// `getSawRecipe`. `sawpos`/`matpos` are `column + row * 16`.
 fn saw_recipe(
     lib: &CoverLib,
     sharpness: i32,
@@ -50,7 +44,7 @@ fn saw_recipe(
         return None;
     }
     if sp1 == mp1 && (sp2 == mp2 + 1 || sp2 == mp2 - 1) {
-        // Saw above or below: halve the thickness.
+
         let ty = match dmg {
             -1 => 17,
             16 => 0,
@@ -63,7 +57,7 @@ fn saw_recipe(
         };
         cover(2, ty, mn)
     } else if sp2 == mp2 && (sp1 == mp1 + 1 || sp1 == mp1 - 1) {
-        // Saw beside: slice into strips, strips into corners.
+
         let ty = match dmg {
             0 => 21,
             16 => 22,
@@ -87,7 +81,6 @@ fn saw_recipe(
     }
 }
 
-/// `getColumnRecipe`: posts <-> pillars <-> columns, without a saw.
 fn column_recipe(mat: &GridItem) -> Option<RecipeResult> {
     let GridItem::CoverPlate { damage } = mat else {
         return None;
@@ -105,7 +98,6 @@ fn column_recipe(mat: &GridItem) -> Option<RecipeResult> {
     cover(1, ty, mn)
 }
 
-/// `getMergeRecipe`: `mn` is the packed class of the pieces, `tth` their summed 1/8 thickness.
 fn merge_recipe(mn: i32, tth: i32, ic: i32) -> Option<RecipeResult> {
     let mc = mn >> 20;
     let m = mn & 255;
@@ -155,7 +147,6 @@ fn merge_recipe(mn: i32, tth: i32, ic: i32) -> Option<RecipeResult> {
     }
 }
 
-/// `getHollowRecipe`: eight covers around an empty centre make eight hollow covers.
 fn hollow_recipe(mn: i32) -> Option<RecipeResult> {
     let ty = match (mn >> 8) & 0xFF {
         0 => 24,
@@ -170,7 +161,6 @@ fn hollow_recipe(mn: i32) -> Option<RecipeResult> {
     cover(8, ty, mn & 255)
 }
 
-/// `getMicroClass`: packed class data of a cover plate, -1 for anything else.
 fn micro_class(it: &GridItem) -> i32 {
     match it {
         GridItem::CoverPlate { damage } => damage_to_cover_data(*damage),
@@ -178,9 +168,8 @@ fn micro_class(it: &GridItem) -> i32 {
     }
 }
 
-/// `CoverRecipe.findResult` over the 3x3 grid, indexed `grid[column][row]`.
 pub fn find_result(lib: &CoverLib, grid: &[[Option<GridItem>; 3]; 3]) -> Option<RecipeResult> {
-    let mut saw: Option<(i32, i32)> = None; // (sharpness, pos)
+    let mut saw: Option<(i32, i32)> = None;
     let mut mat: Option<(&GridItem, i32)> = None;
     let (mut bad, mut allmicro, mut strict) = (false, true, true);
     let (mut mn, mut tth, mut ic) = (-1i32, 0i32, 0i32);
@@ -234,12 +223,6 @@ pub fn find_result(lib: &CoverLib, grid: &[[Option<GridItem>; 3]; 3]) -> Option<
     }
 }
 
-// ---------------------------------------------------------------------------------------------
-// Placement
-// ---------------------------------------------------------------------------------------------
-
-/// A clicked position (`pl` / `MovingObjectPosition`): block, face `side`, absolute hit point,
-/// and `sub_hit` the cover slot hit (-1 none).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Placement {
     pub pos: [i32; 3],
@@ -259,7 +242,6 @@ fn step_dir(p: &mut Placement) {
     }
 }
 
-/// `extractCoverSide`: which face the click was nearest on the clicked face's plane.
 fn extract_cover_side(src: &Placement) -> i32 {
     let rx = src.hit[0] - src.pos[0] as f64 - 0.5;
     let ry = src.hit[1] - src.pos[1] as f64 - 0.5;
@@ -316,7 +298,6 @@ fn extract_cover_side(src: &Placement) -> i32 {
     }
 }
 
-/// `isClickOutside`: was the click on the outer face of the existing part (so we place beyond it)?
 fn is_click_outside(m: &Placement) -> bool {
     let sh = m.sub_hit;
     if sh < 0 {
@@ -335,9 +316,6 @@ fn is_click_outside(m: &Placement) -> bool {
     }
 }
 
-/// `CoverLib.getPlacement`. `item` is the cover plate damage;
-/// `can_add(pos, side, sub_hit, cover)` answers `canAddCover` (true for an empty replaceable
-/// block, else the tile's `can_add_cover`).
 pub fn get_placement(
     src: &Placement,
     item: i32,

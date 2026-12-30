@@ -1,11 +1,3 @@
-//! RustPower 2 fluid transport system: Fluid Pipe, Blulectric Pump, and Grate.
-//!
-//! Unifies:
-//! - Fluid Pipes (`TilePipe`, `PipeWorld`): pressure-driven fluid flow, flanges, and cover occlusion.
-//! - Blulectric Pump (`TilePump`): creates +1000 outlet and -1000 inlet pressure, pumping up to 1 bucket/tick at >= 60V.
-//! - Grate (`TileGrate`, `GratePathfinder`): suction-driven liquid block intake and pressure-driven liquid pool drainage.
-//! - Voltmeter pipe pressure measurement.
-
 pub use super::grate::{GratePathfinder, GrateWorld, TileGrate, FULL_BLOCK, GRATE_THRESHOLD};
 pub use super::pipe::{
     average_pressure, FluidBuffer, Pipe, PipeWorld, PIPE_MAX_LEVEL, PRESSURE_FLOW, TANK_PRESSURE,
@@ -16,12 +8,10 @@ use crate::WorldCoord;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// Block IDs for fluid devices.
 pub const PIPE_BLOCK_ID: &str = "rustpower_2:pipe";
 pub const PUMP_BLOCK_ID: &str = "rustpower_2:pump";
 pub const GRATE_BLOCK_ID: &str = "rustpower_2:grate";
 
-/// Integrated Fluid Network simulating pipes, pumps, and grates together.
 #[derive(Debug, Default, Clone)]
 pub struct FluidNetwork {
     pub pipes: PipeWorld,
@@ -34,29 +24,24 @@ impl FluidNetwork {
         Self::default()
     }
 
-    /// Add a pipe to the network.
     pub fn add_pipe(&mut self, pos: WorldCoord, pipe: Pipe) {
         self.pipes.pipes.insert(pos, pipe);
     }
 
-    /// Add a pump to the network.
     pub fn add_pump(&mut self, pos: WorldCoord, pump: TilePump) {
         self.pumps.insert(pos, pump);
     }
 
-    /// Add a grate to the network.
     pub fn add_grate(&mut self, pos: WorldCoord, grate: TileGrate) {
         self.grates.insert(pos, grate);
     }
 
-    /// Measure pressure at a pipe coordinate (for Voltmeter L2 scenario).
     pub fn measure_pressure(&self, pos: WorldCoord) -> Option<i32> {
         self.pipes.pipes.get(&pos).map(|p| p.pressure)
     }
 
-    /// Calculate pressure propagation across all connected pipes, pumps, and grates.
     pub fn update_pressures(&mut self) {
-        // Collect pressures from pumps
+
         let mut fixed_pressures: HashMap<WorldCoord, [Option<i32>; 6]> = HashMap::new();
 
         for (&pump_pos, pump) in &self.pumps {
@@ -78,7 +63,6 @@ impl FluidNetwork {
             }
         }
 
-        // Snapshot current pipe pressures to prevent simultaneous borrow conflicts
         let pipe_snapshots: HashMap<WorldCoord, i32> = self
             .pipes
             .pipes
@@ -86,7 +70,6 @@ impl FluidNetwork {
             .map(|(&pos, p)| (pos, p.pressure))
             .collect();
 
-        // Propagate pressures into pipes
         for (&pos, pipe) in self.pipes.pipes.iter_mut() {
             let mut neighbor_pressures = [None; 6];
             for i in 0..6 {
@@ -104,7 +87,6 @@ impl FluidNetwork {
             pipe.pressure = average_pressure(&neighbor_pressures);
         }
 
-        // Feed updated pipe pressures to adjacent grates
         for (&grate_pos, grate) in self.grates.iter_mut() {
             let pipe_side = grate.rotation;
             let pipe_pos = grate_pos.coord_step(pipe_side);
@@ -114,18 +96,15 @@ impl FluidNetwork {
         }
     }
 
-    /// Advance one simulation tick: run pump mechanics, pipe transfers, and grates.
     pub fn tick(&mut self, world: &dyn GrateWorld, world_tick: i64) {
-        // 1. Tick pumps
+
         for pump in self.pumps.values_mut() {
             pump.tick();
         }
 
-        // 2. Transfer between pumps and attached pipes
         for (&pump_pos, pump) in self.pumps.iter_mut() {
             let rt = rot_to_side(pump.rotation);
 
-            // Sucking from inlet pipe into pump inbuf
             let in_pos = pump_pos.coord_step(rt ^ 1);
             if let Some(in_pipe) = self.pipes.pipes.get_mut(&in_pos) {
                 let lvl = in_pipe.buffer.get_level(world_tick);
@@ -144,7 +123,6 @@ impl FluidNetwork {
                 }
             }
 
-            // Pushing from pump outbuf into outlet pipe
             let out_pos = pump_pos.coord_step(rt);
             if let Some(out_pipe) = self.pipes.pipes.get_mut(&out_pos) {
                 let lvl = pump.outbuf.get_level(world_tick);
@@ -164,17 +142,14 @@ impl FluidNetwork {
             }
         }
 
-        // 3. Update pressure gradients
         self.update_pressures();
 
-        // 4. Move liquid between adjacent pipes
         let pipe_positions: Vec<WorldCoord> = self.pipes.pipes.keys().copied().collect();
         for &pos in &pipe_positions {
             let con = self.pipes.connections(pos);
             self.pipes.move_liquid(pos, con, world_tick);
         }
 
-        // 5. Tick grates against world blocks
         for (&grate_pos, grate) in self.grates.iter_mut() {
             let front_pos = grate_pos.coord_step(grate.rotation ^ 1);
             let front_pressure = self.pipes.pipes.get(&front_pos).map(|p| p.pressure);
@@ -183,7 +158,6 @@ impl FluidNetwork {
     }
 }
 
-/// Chunk reload serialization record for fluid systems (Level 5 contract).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FluidPersistenceState {
     pub pump_states: HashMap<String, TilePump>,
@@ -244,7 +218,7 @@ mod tests {
 
     #[derive(Default)]
     struct MockWorld {
-        pub blocks: HashMap<WorldCoord, (i32, i32)>, // fluid_id, level
+        pub blocks: HashMap<WorldCoord, (i32, i32)>,
         pub air: HashSet<WorldCoord>,
     }
 
@@ -290,12 +264,11 @@ mod tests {
         net.add_pipe(p1, pipe1);
         net.add_pipe(p2, pipe2);
 
-        // Voltmeter pressure measurement (L2 scenario)
         assert_eq!(net.measure_pressure(p1), Some(500));
         assert_eq!(net.measure_pressure(p2), Some(0));
 
         net.update_pressures();
-        // Pipe 2 pressure rises due to conduction
+
         assert!(net.measure_pressure(p2).unwrap() > 0);
     }
 
@@ -304,8 +277,8 @@ mod tests {
         let mut net = FluidNetwork::new();
         let pump_pos = WorldCoord { x: 0, y: 0, z: 0 };
 
-        let mut pump = TilePump::new(0); // rot 0: rot_to_side is 5 (East / +x), inlet is 4 (West / -x)
-        pump.cond.add_charge(400.0); // 100V
+        let mut pump = TilePump::new(0);
+        pump.cond.add_charge(400.0);
         pump.powered = true;
         pump.tick();
         assert!(pump.active);
@@ -320,7 +293,6 @@ mod tests {
 
         net.update_pressures();
 
-        // Outlet pipe has positive pressure, inlet has negative suction
         let p_out = net.measure_pressure(outlet_pipe_pos).unwrap();
         let p_in = net.measure_pressure(inlet_pipe_pos).unwrap();
 
@@ -342,7 +314,7 @@ mod tests {
         net.add_pump(pump_pos, pump);
 
         let grate_pos = WorldCoord { x: 2, y: 0, z: 0 };
-        let grate = TileGrate::new(4); // Facing West
+        let grate = TileGrate::new(4);
         net.add_grate(grate_pos, grate);
 
         let snap = FluidPersistenceState::capture(&net);

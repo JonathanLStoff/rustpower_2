@@ -1,5 +1,3 @@
-// Right-clicking a block with a tool.
-
 use mod_api::{Compound, Tag};
 use rp2;
 use rp2::items::paint;
@@ -9,7 +7,6 @@ use rp2::logic::Gate;
 use crate::Game;
 use crate::Stack;
 
-/// The order a screwdriver turns a block's front; a value the block cannot face is skipped.
 const TURNS: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
 
 fn rotate(game: &mut Game, pos: [i32; 3]) -> bool {
@@ -31,11 +28,8 @@ fn rotate(game: &mut Game, pos: [i32; 3]) -> bool {
     turned
 }
 
-/// Uses a sonic screwdriver takes before it is flat.
 const SONIC_CHARGE: u16 = 400;
 
-/// Turns the block at `pos` with the screwdriver in hand, wearing it. A flat sonic one does
-/// nothing, and is kept rather than broken.
 fn screwdriver(game: &mut Game, pos: [i32; 3], sonic: bool) -> bool {
     if !sonic {
         let turned = rotate(game, pos);
@@ -57,8 +51,6 @@ fn screwdriver(game: &mut Game, pos: [i32; 3], sonic: bool) -> bool {
     true
 }
 
-/// A click before the block's own: a screwdriver turns it, whatever screen it has, and
-/// otherwise a toggle latch flips and a repeater takes its next delay.
 pub fn click(game: &mut Game, pos: [i32; 3]) -> bool {
     match held_item(game).as_deref() {
         Some("rustpower_2:screwdriver") => screwdriver(game, pos, false),
@@ -67,7 +59,6 @@ pub fn click(game: &mut Game, pos: [i32; 3]) -> bool {
     }
 }
 
-/// What a voltmeter says of the block at `pos`: its voltage, or its pipe's pressure.
 fn reading(game: &mut Game, pos: [i32; 3]) -> Option<String> {
     let Some(high) = super::power::metered(game, pos) else {
         let psi = super::liquids::pressure(game, pos)?;
@@ -75,7 +66,7 @@ fn reading(game: &mut Game, pos: [i32; 3]) -> Option<String> {
     };
     let entity = super::bridge::copy(game, pos)?;
     let number = |key: &str| entity.nbt.get(key).and_then(|v| v.parse::<f64>().ok());
-    // The 10 kV line is kept in 100 V terms.
+
     let scale = if high { 100.0 } else { 1.0 };
     let volts = number("voltage").unwrap_or(0.0) * scale;
     let amps = number("current").unwrap_or(0.0) / scale;
@@ -106,7 +97,6 @@ pub fn use_on(game: &mut Game, stack: &Stack, pos: [i32; 3], claimed: &mut bool)
     }
 }
 
-/// What a sickle cuts as a crop: plants a harvest sweeps up.
 fn is_crop(block: &str) -> bool {
     matches!(
         block,
@@ -124,8 +114,6 @@ fn is_crop(block: &str) -> bool {
     )
 }
 
-/// A sickle breaking a crop cuts the 5x5 around it, and breaking leaves the 3x3x3, losing one
-/// durability for each extra block.
 pub fn harvest(game: &mut Game, pos: [i32; 3]) {
     let Some(held) = game.held().map(|s| s.item.clone()) else {
         return;
@@ -153,7 +141,7 @@ pub fn harvest(game: &mut Game, pos: [i32; 3]) {
                     continue;
                 }
                 let Some(tool) = game.held().cloned() else {
-                    // The sickle broke.
+
                     return;
                 };
                 let drops = game.block_drops_with(at, &tool);
@@ -167,7 +155,6 @@ pub fn harvest(game: &mut Game, pos: [i32; 3]) {
     }
 }
 
-/// Using a paint can fills the first dry brush in the hotbar (`ItemPaintCan`).
 pub fn dip(game: &mut Game, stack: &Stack) -> bool {
     if paint::can_paint(&stack.item).is_none() {
         return false;
@@ -193,8 +180,6 @@ fn creative(game: &Game) -> bool {
     game.is_creative()
 }
 
-/// A charged battery used in the air tops up the first tool or battery of the hotbar that needs
-/// it (`ItemBattery.onItemRightClick`).
 pub fn recharge(game: &mut Game, stack: &Stack) -> bool {
     if !rp2::is_bt_battery(&stack.item) {
         return false;
@@ -219,7 +204,6 @@ fn set_held(game: &mut Game, stack: &rp2::ItemStack) {
     game.set_held(&super::bridge::engine_stack(stack));
 }
 
-/// Slot `slot` of the player's inventory, the hotbar first.
 fn slot(game: &mut Game, slot: usize) -> Option<Stack> {
     game.slot(slot)
 }
@@ -228,7 +212,6 @@ fn set_slot(game: &mut Game, slot: usize, stack: Option<&rp2::ItemStack>) {
     game.set_slot(slot, stack.map(super::bridge::engine_stack).as_ref());
 }
 
-/// Flax seeds on the top of farmland become a crop there (`ItemCustomSeeds`).
 pub fn plant(game: &mut Game, stack: &Stack, pos: [i32; 3], face: [i32; 3]) -> bool {
     if &*stack.item != "rustpower_2:flax_seeds" || face != [0, 1, 0] {
         return false;
@@ -249,7 +232,6 @@ pub fn plant(game: &mut Game, stack: &Stack, pos: [i32; 3], face: [i32; 3]) -> b
     planted
 }
 
-/// A seed bag used on the ground plants outward from there (`ItemSeedBag`).
 pub fn sow(game: &mut Game, stack: &Stack, pos: [i32; 3], face: [i32; 3]) -> bool {
     if !is_seed_bag(stack) || face != [0, 1, 0] || sneaking(game) {
         return false;
@@ -272,7 +254,6 @@ pub fn sow(game: &mut Game, stack: &Stack, pos: [i32; 3], face: [i32; 3]) -> boo
     true
 }
 
-/// Before its menu opens, seeds a bag still keeps the old way (as custom data) go into its slots.
 pub fn settle(game: &mut Game, stack: &Stack) {
     let extra = stack.extra.as_deref();
     let old = SeedBagInventory::from_nbt(&super::bridge::custom_data_text(extra));
@@ -281,7 +262,6 @@ pub fn settle(game: &mut Game, stack: &Stack) {
     }
 }
 
-/// The wear bars of the player's seed bags, after a menu may have changed what they hold.
 pub fn weigh(game: &mut Game) {
     for at in 0..36 {
         let Some(mut bag) = slot(game, at).filter(is_seed_bag) else {
@@ -295,7 +275,6 @@ pub fn weigh(game: &mut Game) {
     }
 }
 
-/// The item component that holds a bag's slots.
 const CONTAINER: &str = "minecraft:container";
 
 fn is_seed_bag(stack: &Stack) -> bool {
@@ -377,7 +356,6 @@ fn keep_bag(game: &mut Game, stack: &Stack, bag: &SeedBagInventory) {
     }
 }
 
-/// Seeds the player is about to pick up go into a bag of theirs in the hotbar: true if they did.
 pub fn picked_up(game: &mut Game, lying: &Stack) -> bool {
     const HOTBAR: usize = 9;
     if seed_bag::crop(&lying.item).is_none() {
@@ -399,11 +377,9 @@ pub fn picked_up(game: &mut Game, lying: &Stack) -> bool {
     false
 }
 
-/// A placed machine turns its front to the player: for the blocks whose `facing` the content
-/// declares, which vanilla's templates leave at the default.
 pub fn orient(game: &mut Game, pos: [i32; 3]) {
     let block = game.native_block(pos);
-    // A wire's or lamp's `facing` is where it is mounted, not its front.
+
     if !block.starts_with("rustpower_2:")
         || ["wire", "cable", "tube", "lamp", "fixture"]
             .iter()
@@ -419,7 +395,7 @@ pub fn orient(game: &mut Game, pos: [i32; 3]) {
         return;
     };
     let ways = rp2::machine::placing::facing(&block, pos, feet, yaw);
-    // A block without the first (up, down) refuses it and takes the second.
+
     if game.native_block_property(pos, "facing").as_deref() != Some(ways[0])
         && !game.native_set_block_property(pos, "facing", ways[0])
     {

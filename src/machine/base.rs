@@ -1,30 +1,12 @@
-//! Foundational machine block infrastructure for RustPower 2 (`rustpower_2`).
-//!
-//! Mirrors:
-//! - `BlockMachine` (meta 0..15) and `BlockMachine2` (meta 0..1)
-//! - `BlockMachinePanel` (meta 0..4)
-//! - `TileMachine` and `TileMachinePanel` base tile entities
-//! - 6-direction rotation handling (`IRotatable`)
-//! - Active, powered, delay, and charged state flags (`ps` byte)
-//! - Packet synchronization (subId 7 for TileMachine, subId 8 for TileMachinePanel)
-//! - `IFrameSupport` callbacks and packet serialization
-//! - Sided Redstone and Pneumatic Tube connectivity interfaces
-
 use crate::TubePayload;
 use rekkit_core::grid::BlockPos;
 use rekkit_core::side::Direction;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// Machine packet sub-identifiers used in `Packet211TileDesc`.
 pub const SUBID_TILE_MACHINE: u8 = 7;
 pub const SUBID_TILE_MACHINE_PANEL: u8 = 8;
 
-// ============================================================================
-// 1. Machine Metadata & Kinds
-// ============================================================================
-
-/// Metadata variants for `BlockMachine` (`rpmachine`, meta 0..15).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum MachineKind {
@@ -191,8 +173,6 @@ impl MachineKind {
         }
     }
 
-    /// Calculate default texture indices `[bottom, top, north, south, west, east]`
-    /// before rotation, precisely replicating Java `RenderMachine.renderWorldBlock`.
     pub const fn unrotated_texture_indices(
         self,
         active: bool,
@@ -235,7 +215,7 @@ impl MachineKind {
             Self::Ejector => [58, 89, 91 + act, 91 + act, 90, 90],
             Self::Relay => [58, 89, 93 + act, 93 + act, 90, 90],
             Self::Filter => {
-                let tex = 59 + act + 2; // md == 3 adds +2 -> 61 + act
+                let tex = 59 + act + 2;
                 [58, 57, tex, tex, tex, tex]
             }
             _ => {
@@ -246,7 +226,6 @@ impl MachineKind {
     }
 }
 
-/// Metadata variants for `BlockMachine2` (`rpmachine2`, meta 0..1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum Machine2Kind {
@@ -295,7 +274,6 @@ impl Machine2Kind {
     }
 }
 
-/// Metadata variants for `BlockMachinePanel` (`machinePanel`, meta 0..4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum MachinePanelKind {
@@ -364,22 +342,11 @@ impl MachinePanelKind {
         }
     }
 
-    /// `ItemMachinePanel:55`: Solar Panel requires a solid top surface on the block below.
     pub const fn requires_solid_base(self) -> bool {
         matches!(self, Self::SolarPanel)
     }
 }
 
-// ============================================================================
-// 2. Machine State Flags (`ps` byte)
-// ============================================================================
-
-/// Machine status flags packed into the single `ps` byte in RustPower 2.
-///
-/// Bit 0 (`0x01`): `active`
-/// Bit 1 (`0x02`): `powered`
-/// Bit 2 (`0x04`): `delay`
-/// Bit 3 (`0x08`): `charged`
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct MachineFlags {
     pub active: bool,
@@ -413,23 +380,14 @@ impl MachineFlags {
     }
 }
 
-// ============================================================================
-// 3. Shared Traits (IRotatable, IFrameSupport, Connectivity)
-// ============================================================================
-
-/// Multi-directional block rotation interface mirroring `com.eloraam.redpower.core.IRotatable`.
 pub trait Rotatable {
-    /// Maximum rotation value for this part (0 = cannot rotate).
+
     fn part_max_rotation(&self, part: u32, secondary: bool) -> u32;
 
-    /// Current rotation value for this part.
     fn part_rotation(&self, part: u32, secondary: bool) -> u32;
 
-    /// Update part rotation.
     fn set_part_rotation(&mut self, part: u32, secondary: bool, rot: u32);
 
-    /// Cycle part rotation when right-clicked with Screwdriver (`ItemScrewdriver:61-66`).
-    /// Returns `true` if rotation was cycled.
     fn rotate_with_screwdriver(&mut self, part: u32, secondary: bool) -> bool {
         let max_rot = self.part_max_rotation(part, secondary);
         if max_rot == 0 {
@@ -442,12 +400,10 @@ pub trait Rotatable {
     }
 }
 
-/// RustPower 2 support frame structural movement interface mirroring `IFrameSupport`.
 pub trait FrameSupport {
-    /// Return the serialized frame packet payload (subId + rotation + flags).
+
     fn frame_packet(&self) -> Vec<u8>;
 
-    /// Restore machine state from serialized frame payload.
     fn handle_frame_packet(&mut self, data: &[u8]) -> Result<(), String>;
 
     fn on_frame_refresh(&mut self) {}
@@ -455,7 +411,6 @@ pub trait FrameSupport {
     fn on_frame_drop(&mut self) {}
 }
 
-/// Sided redstone output & connection interface for machines.
 pub trait RedstoneConnectable {
     fn is_powering_to(&self, _side: Direction) -> bool {
         false
@@ -465,7 +420,6 @@ pub trait RedstoneConnectable {
     }
 }
 
-/// Sided pneumatic tube item entry & connection interface for machines.
 pub trait TubeConnectable {
     fn can_connect_tube(&self, _side: Direction) -> bool {
         false
@@ -475,47 +429,39 @@ pub trait TubeConnectable {
     }
 }
 
-// ============================================================================
-// 4. Texture Orientation Mapping (RenderContext.orientTextures)
-// ============================================================================
-
-/// Orient 6 face textures given the block's facing direction, exactly replicating
-/// `RenderContext.orientTextures(int down)`.
-///
-/// Base texture array order: `[Down, Up, North, South, West, East]`.
 pub fn orient_textures(rotation: Direction, base_tex: [u32; 6]) -> [u32; 6] {
     let mut tex = base_tex;
     match rotation {
         Direction::Down => {
-            // Case 0: identity
+
         }
         Direction::Up => {
-            // Case 1: swap(0, 1), swap(4, 5)
+
             tex.swap(0, 1);
             tex.swap(4, 5);
         }
         Direction::North => {
-            // Case 2: swap(0, 2), swap(1, 3), swap(0, 4), swap(1, 5)
+
             tex.swap(0, 2);
             tex.swap(1, 3);
             tex.swap(0, 4);
             tex.swap(1, 5);
         }
         Direction::South => {
-            // Case 3: swap(0, 3), swap(1, 2), swap(0, 4), swap(1, 5)
+
             tex.swap(0, 3);
             tex.swap(1, 2);
             tex.swap(0, 4);
             tex.swap(1, 5);
         }
         Direction::West => {
-            // Case 4: swap(0, 4), swap(1, 5), swap(2, 3)
+
             tex.swap(0, 4);
             tex.swap(1, 5);
             tex.swap(2, 3);
         }
         Direction::East => {
-            // Case 5: swap(0, 5), swap(1, 4), swap(0, 1)
+
             tex.swap(0, 5);
             tex.swap(1, 4);
             tex.swap(0, 1);
@@ -524,11 +470,6 @@ pub fn orient_textures(rotation: Direction, base_tex: [u32; 6]) -> [u32; 6] {
     tex
 }
 
-// ============================================================================
-// 5. TileMachine Base Implementation
-// ============================================================================
-
-/// Foundational 6-direction machine tile entity abstraction mirroring `TileMachine`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TileMachine {
     pub rotation: Direction,
@@ -550,8 +491,6 @@ impl TileMachine {
         self
     }
 
-    /// Compute facing direction from player placement coordinates, exactly replicating
-    /// `TileMachine.getFacing(md ent)`.
     pub fn calculate_facing(
         player_pos: [f64; 3],
         player_yaw: f32,
@@ -564,21 +503,20 @@ impl TileMachine {
         if dx < 2.0 && dz < 2.0 {
             let p = player_pos[1] + 1.82 - player_eye_offset - block_pos[1] as f64;
             if p > 2.0 {
-                return Direction::Down; // 0
+                return Direction::Down;
             }
             if p < 0.0 {
-                return Direction::Up; // 1
+                return Direction::Up;
             }
         }
         match yawrx {
-            0 => Direction::South, // 3
-            1 => Direction::West,  // 4
-            2 => Direction::North, // 2
-            _ => Direction::East,  // 5
+            0 => Direction::South,
+            1 => Direction::West,
+            2 => Direction::North,
+            _ => Direction::East,
         }
     }
 
-    /// Replicate `TileMachine.onBlockPlaced(ist, side, ent)`.
     pub fn on_block_placed(
         &mut self,
         player_pos: [f64; 3],
@@ -590,12 +528,10 @@ impl TileMachine {
             Self::calculate_facing(player_pos, player_yaw, player_eye_offset, block_pos);
     }
 
-    /// Encode state into 2-byte packet payload: `[rotation, ps]`.
     pub fn write_to_packet(&self) -> [u8; 2] {
         [self.rotation as u8, self.flags.to_bits()]
     }
 
-    /// Decode state from 2-byte packet payload: `[rotation, ps]`.
     pub fn read_from_packet(&mut self, pkt: [u8; 2]) {
         self.rotation = match pkt[0] {
             0 => Direction::Down,
@@ -609,13 +545,11 @@ impl TileMachine {
         self.flags = MachineFlags::from_bits(pkt[1]);
     }
 
-    /// Write NBT tags `rot` and `ps`.
     pub fn write_nbt(&self, nbt: &mut HashMap<String, String>) {
         nbt.insert("rot".into(), (self.rotation as u8).to_string());
         nbt.insert("ps".into(), self.flags.to_bits().to_string());
     }
 
-    /// Read NBT tags `rot` and `ps`.
     pub fn read_nbt(&mut self, nbt: &HashMap<String, String>) {
         if let Some(r) = nbt.get("rot").and_then(|v| v.parse::<u8>().ok()) {
             self.rotation = match r {
@@ -633,7 +567,6 @@ impl TileMachine {
         }
     }
 
-    /// Orient textures according to current rotation.
     pub fn orient_textures(&self, base_tex: [u32; 6]) -> [u32; 6] {
         orient_textures(self.rotation, base_tex)
     }
@@ -689,14 +622,9 @@ impl FrameSupport for TileMachine {
 impl RedstoneConnectable for TileMachine {}
 impl TubeConnectable for TileMachine {}
 
-// ============================================================================
-// 6. TileMachinePanel Base Implementation
-// ============================================================================
-
-/// Foundational 4-direction panel tile entity abstraction mirroring `TileMachinePanel`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TileMachinePanel {
-    pub rotation: u8, // 0..=3 (0: South, 1: West, 2: North, 3: East)
+    pub rotation: u8,
     pub flags: MachineFlags,
     pub metadata: u8,
     pub light_value: u8,
@@ -717,35 +645,28 @@ impl TileMachinePanel {
         self
     }
 
-    /// Compute 4-way horizontal facing from yaw, mirroring `TileMachinePanel.onBlockPlaced`:
-    /// `(floor(yaw * 4.0 / 360.0 + 0.5) & 3)`.
     pub fn calculate_panel_facing(player_yaw: f32) -> u8 {
         ((player_yaw * 4.0 / 360.0 + 0.5).floor() as i32 & 3) as u8
     }
 
-    /// Replicate `TileMachinePanel.onBlockPlaced(ist, side, ent)`.
     pub fn on_block_placed(&mut self, player_yaw: f32) {
         self.rotation = Self::calculate_panel_facing(player_yaw);
     }
 
-    /// Encode state into 2-byte packet payload: `[rotation, ps]`.
     pub fn write_to_packet(&self) -> [u8; 2] {
         [self.rotation & 3, self.flags.to_bits()]
     }
 
-    /// Decode state from 2-byte packet payload: `[rotation, ps]`.
     pub fn read_from_packet(&mut self, pkt: [u8; 2]) {
         self.rotation = pkt[0] & 3;
         self.flags = MachineFlags::from_bits(pkt[1]);
     }
 
-    /// Write NBT tags `rot` and `ps`.
     pub fn write_nbt(&self, nbt: &mut HashMap<String, String>) {
         nbt.insert("rot".into(), self.rotation.to_string());
         nbt.insert("ps".into(), self.flags.to_bits().to_string());
     }
 
-    /// Read NBT tags `rot` and `ps`.
     pub fn read_nbt(&mut self, nbt: &HashMap<String, String>) {
         if let Some(r) = nbt.get("rot").and_then(|v| v.parse::<u8>().ok()) {
             self.rotation = r & 3;
@@ -802,9 +723,6 @@ impl FrameSupport for TileMachinePanel {
 impl RedstoneConnectable for TileMachinePanel {}
 impl TubeConnectable for TileMachinePanel {}
 
-/// Place-time state for a machine-family block id: writes the `rot`/`ps` tags the
-/// original's tile entities save (`TileMachine.getFacing` / `TileMachinePanel`).
-/// Returns `false` when `block` is not a machine, machine2 or panel block.
 pub fn init_machine_nbt(
     block: &str,
     player_pos: [f64; 3],
@@ -830,8 +748,6 @@ pub fn init_machine_nbt(
     }
 }
 
-/// Screwdriver click on a machine-family block: cycles `rot` (0..=5 machines, 0..=3
-/// panels) as `ItemScrewdriver` does through `IRotatable`. `None` if not a machine block.
 pub fn screwdriver_rotate_nbt(block: &str, nbt: &mut HashMap<String, String>) -> Option<bool> {
     if MachinePanelKind::from_block_id(block).is_some() {
         let mut t = TileMachinePanel::new(0);
@@ -852,17 +768,10 @@ pub fn screwdriver_rotate_nbt(block: &str, nbt: &mut HashMap<String, String>) ->
     }
 }
 
-// ============================================================================
-// 7. Machine Placement Validation
-// ============================================================================
-
-/// Check if a `BlockMachine` can be placed at `pos`.
 pub fn can_place_machine(pos: BlockPos, _kind: MachineKind) -> bool {
     pos.1 >= 0 && pos.1 < 256
 }
 
-/// Check if a `BlockMachinePanel` can be placed at `pos`, enforcing the solid-support
-/// constraint on `SolarPanel` (`ItemMachinePanel:55`).
 pub fn can_place_machine_panel(
     pos: BlockPos,
     kind: MachinePanelKind,
@@ -876,10 +785,6 @@ pub fn can_place_machine_panel(
     }
     true
 }
-
-// ============================================================================
-// Unit Tests
-// ============================================================================
 
 #[cfg(test)]
 mod tests {
@@ -901,43 +806,36 @@ mod tests {
     fn test_machine_rotation_calculation_six_directions() {
         let block_pos = [10, 64, 10];
 
-        // 1. Player directly above looking down: p > 2.0 -> Down (0)
         let player_above = [10.5, 68.0, 10.5];
         let eye_offset = 1.62;
         let facing = TileMachine::calculate_facing(player_above, 0.0, eye_offset, block_pos);
         assert_eq!(facing, Direction::Down);
 
-        // 2. Player directly below looking up: p < 0.0 -> Up (1)
         let player_below = [10.5, 63.0, 10.5];
         let facing = TileMachine::calculate_facing(player_below, 0.0, eye_offset, block_pos);
         assert_eq!(facing, Direction::Up);
 
-        // 3. Player level at yaw 0 (South): yawrx = 0 -> South (3)
-        let player_level = [10.5, 65.0, 10.5]; // p = 65 + 1.82 - 1.62 - 64 = 1.2 (in [0, 2])
+        let player_level = [10.5, 65.0, 10.5];
         assert_eq!(
             TileMachine::calculate_facing(player_level, 0.0, eye_offset, block_pos),
             Direction::South
         );
 
-        // 4. Player level at yaw 90 (West): yawrx = 1 -> West (4)
         assert_eq!(
             TileMachine::calculate_facing(player_level, 90.0, eye_offset, block_pos),
             Direction::West
         );
 
-        // 5. Player level at yaw 180 (North): yawrx = 2 -> North (2)
         assert_eq!(
             TileMachine::calculate_facing(player_level, 180.0, eye_offset, block_pos),
             Direction::North
         );
 
-        // 6. Player level at yaw 270 (East): yawrx = 3 -> East (5)
         assert_eq!(
             TileMachine::calculate_facing(player_level, 270.0, eye_offset, block_pos),
             Direction::East
         );
 
-        // 7. Player far away (dx >= 2.0): ignores height, uses yaw
         let player_far = [20.0, 75.0, 10.5];
         assert_eq!(
             TileMachine::calculate_facing(player_far, 0.0, eye_offset, block_pos),
@@ -963,7 +861,6 @@ mod tests {
         let mut machine = TileMachine::new(0);
         assert_eq!(machine.rotation, Direction::Down);
 
-        // Cycle 6 directions: 0 -> 1 -> 2 -> 3 -> 4 -> 5 -> 0
         assert!(machine.rotate_with_screwdriver(0, false));
         assert_eq!(machine.rotation, Direction::Up);
         assert!(machine.rotate_with_screwdriver(0, false));
@@ -977,11 +874,9 @@ mod tests {
         assert!(machine.rotate_with_screwdriver(0, false));
         assert_eq!(machine.rotation, Direction::Down);
 
-        // Sneaking screwdriver rotation is not allowed for machines (sec = true -> max 0)
         assert!(!machine.rotate_with_screwdriver(0, true));
         assert_eq!(machine.rotation, Direction::Down);
 
-        // Panel screwdriver rotation: 0 -> 1 -> 2 -> 3 -> 0
         let mut panel = TileMachinePanel::new(0);
         assert_eq!(panel.rotation, 0);
         assert!(panel.rotate_with_screwdriver(0, false));
@@ -993,7 +888,6 @@ mod tests {
         assert!(panel.rotate_with_screwdriver(0, false));
         assert_eq!(panel.rotation, 0);
 
-        // Sneaking panel rotation not allowed
         assert!(!panel.rotate_with_screwdriver(0, true));
     }
 
@@ -1003,7 +897,6 @@ mod tests {
         machine.flags.active = true;
         machine.flags.charged = true;
 
-        // Packet serialization
         let pkt = machine.write_to_packet();
         let mut restored = TileMachine::new(3);
         restored.read_from_packet(pkt);
@@ -1013,7 +906,6 @@ mod tests {
         assert!(!restored.flags.delay);
         assert!(restored.flags.charged);
 
-        // NBT serialization
         let mut nbt = HashMap::new();
         machine.write_nbt(&mut nbt);
         let mut nbt_restored = TileMachine::new(3);
@@ -1021,7 +913,6 @@ mod tests {
         assert_eq!(nbt_restored.rotation, Direction::East);
         assert_eq!(nbt_restored.flags, machine.flags);
 
-        // Frame packet
         let frame_pkt = machine.frame_packet();
         assert_eq!(frame_pkt[0], SUBID_TILE_MACHINE);
         let mut frame_restored = TileMachine::new(3);
@@ -1029,7 +920,6 @@ mod tests {
         assert_eq!(frame_restored.rotation, Direction::East);
         assert_eq!(frame_restored.flags, machine.flags);
 
-        // Panel packet, NBT, and Frame packet
         let mut panel = TileMachinePanel::new(0).with_rotation(2);
         panel.flags.powered = true;
         panel.flags.delay = true;
@@ -1061,40 +951,16 @@ mod tests {
     fn test_texture_orientations_all_faces() {
         let base = [0, 1, 2, 3, 4, 5];
 
-        // Down (0): identity
         assert_eq!(orient_textures(Direction::Down, base), [0, 1, 2, 3, 4, 5]);
 
-        // Up (1): swap(0, 1), swap(4, 5) -> [1, 0, 2, 3, 5, 4]
         assert_eq!(orient_textures(Direction::Up, base), [1, 0, 2, 3, 5, 4]);
 
-        // North (2): swap(0, 2), swap(1, 3), swap(0, 4), swap(1, 5)
-        // start: [0, 1, 2, 3, 4, 5]
-        // (0, 2) -> [2, 1, 0, 3, 4, 5]
-        // (1, 3) -> [2, 3, 0, 1, 4, 5]
-        // (0, 4) -> [4, 3, 0, 1, 2, 5]
-        // (1, 5) -> [4, 5, 0, 1, 2, 3]
         assert_eq!(orient_textures(Direction::North, base), [4, 5, 0, 1, 2, 3]);
 
-        // South (3): swap(0, 3), swap(1, 2), swap(0, 4), swap(1, 5)
-        // start: [0, 1, 2, 3, 4, 5]
-        // (0, 3) -> [3, 1, 2, 0, 4, 5]
-        // (1, 2) -> [3, 2, 1, 0, 4, 5]
-        // (0, 4) -> [4, 2, 1, 0, 3, 5]
-        // (1, 5) -> [4, 5, 1, 0, 3, 2]
         assert_eq!(orient_textures(Direction::South, base), [4, 5, 1, 0, 3, 2]);
 
-        // West (4): swap(0, 4), swap(1, 5), swap(2, 3)
-        // start: [0, 1, 2, 3, 4, 5]
-        // (0, 4) -> [4, 1, 2, 3, 0, 5]
-        // (1, 5) -> [4, 5, 2, 3, 0, 1]
-        // (2, 3) -> [4, 5, 3, 2, 0, 1]
         assert_eq!(orient_textures(Direction::West, base), [4, 5, 3, 2, 0, 1]);
 
-        // East (5): swap(0, 5), swap(1, 4), swap(0, 1)
-        // start: [0, 1, 2, 3, 4, 5]
-        // (0, 5) -> [5, 1, 2, 3, 4, 0]
-        // (1, 4) -> [5, 4, 2, 3, 1, 0]
-        // (0, 1) -> [4, 5, 2, 3, 1, 0]
         assert_eq!(orient_textures(Direction::East, base), [4, 5, 2, 3, 1, 0]);
     }
 
@@ -1102,14 +968,12 @@ mod tests {
     fn test_placement_validation_and_kinds() {
         let pos = BlockPos(5, 64, 5);
 
-        // Machine placement
         assert!(can_place_machine(pos, MachineKind::Deployer));
         assert!(!can_place_machine(
             BlockPos(5, -1, 5),
             MachineKind::Deployer
         ));
 
-        // Panel placement: solar panel requires solid base
         assert!(!can_place_machine_panel(
             pos,
             MachinePanelKind::SolarPanel,
@@ -1121,7 +985,6 @@ mod tests {
             true
         ));
 
-        // Other panels do not require solid base
         assert!(can_place_machine_panel(pos, MachinePanelKind::Pump, false));
         assert!(can_place_machine_panel(
             pos,
@@ -1129,7 +992,6 @@ mod tests {
             false
         ));
 
-        // Kinds round trip
         for meta in 0..16u8 {
             let kind = MachineKind::from_meta(meta).unwrap();
             assert_eq!(kind.to_meta(), meta);

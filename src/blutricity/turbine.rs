@@ -1,35 +1,27 @@
-//! Wind Turbine (`rustpower_2:wind_turbine`): `TileWindTurbine`, `ItemWindmill` and `EnvironLib`.
-//!
-//! The rotor in its one slot unfolds where there is room for it: a turbine stands on a machine
-//! that faces up, a windmill hangs before one that faces sideways. It feels for walls one line of
-//! air a second, turns with the wind and brakes itself above 110 V until it is below 100 V.
-
 use crate::{BluePowerConductor, Direction, ItemStack};
 use std::collections::HashMap;
 
-/// The brakes close above this voltage and open again below the other.
 pub const BRAKE_ABOVE: f64 = 110.0;
 pub const RELEASE_BELOW: f64 = 100.0;
-/// No power goes in above this voltage.
+
 pub const FULL: f64 = 130.0;
-/// Ticks of turning that wear a rotor by one.
+
 pub const WEAR_TICKS: i32 = 6600;
-/// How much a rotor stands.
+
 pub const ROTOR_DURABILITY: u16 = 1000;
-/// Ticks between two looks at the wind and the surroundings.
+
 const LOOK_EVERY: u8 = 20;
 
-/// A kind of rotor (`ItemWindmill.windmillType`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rotor {
-    /// The wind turbine: it turns about an upright axis.
+
     Turbine,
-    /// The windmill, on an axis that lies.
+
     Windmill,
 }
 
 impl Rotor {
-    /// The rotor an item is.
+
     pub fn of(item: &str) -> Option<Self> {
         match item {
             "rustpower_2:wood_turbine" => Some(Self::Turbine),
@@ -51,7 +43,6 @@ impl Rotor {
             .find(|r| r.number() == n)
     }
 
-    /// Whether it fits a machine whose front looks to `front` (`canFaceDirection`).
     pub fn fits(self, front: Direction) -> bool {
         match self {
             Self::Turbine => front == Direction::Up,
@@ -59,7 +50,6 @@ impl Rotor {
         }
     }
 
-    /// What is left of a worn out one (`getBrokenItem`): the iron of its core.
     pub fn broken(self) -> ItemStack {
         let count = match self {
             Self::Turbine => 3,
@@ -68,7 +58,6 @@ impl Rotor {
         ItemStack::new("minecraft:iron_ingot", count)
     }
 
-    /// The blocks it takes up, from the machine (`getRelayBlockList`).
     pub fn room(self, front: Direction) -> Vec<[i32; 3]> {
         match self {
             Self::Turbine => (-3..=3)
@@ -83,7 +72,6 @@ impl Rotor {
         }
     }
 
-    /// How many lines of air it feels along, and how far.
     fn lines(self) -> (usize, u8) {
         match self {
             Self::Turbine => (224, 10),
@@ -91,7 +79,6 @@ impl Rotor {
         }
     }
 
-    /// Line `n`: its first block from the machine and the way it goes (`traceAir0`, `traceAir1`).
     fn line(self, n: usize, front: Direction) -> ([i32; 3], [i32; 3]) {
         let n = n as i32;
         match self {
@@ -112,7 +99,6 @@ impl Rotor {
         }
     }
 
-    /// Power and speed in wind of `wind` with `clear` blocks of air felt around it.
     fn turns(self, wind: i32, clear: i32) -> (i32, i32) {
         let (power, slow) = match self {
             Self::Turbine => (2 * wind * clear / 2240, 20000),
@@ -123,7 +109,6 @@ impl Rotor {
     }
 }
 
-/// One step sideways of `front`.
 fn beside(front: Direction) -> [i32; 3] {
     let [x, _, z] = front.offset();
     [-z, 0, x]
@@ -137,11 +122,10 @@ fn hash(key: i64) -> f64 {
     k = k.wrapping_add(k << 2).wrapping_add(k << 4);
     k ^= (k as u64 >> 28) as i64;
     k = k.wrapping_add(k << 31);
-    // The low 52 bits as a fraction.
+
     (k & 0x000F_FFFF_FFFF_FFFF) as f64 / (1_u64 << 52) as f64
 }
 
-/// `FractalLib.noise1D`: 0 to 1, smooth along `at`.
 fn noise(seed: i64, at: f64, rough: f64, octaves: i32) -> f64 {
     (0..octaves).fold(0.5, |sum, i| {
         let p = at * f64::from(1 << (octaves - i));
@@ -152,8 +136,6 @@ fn noise(seed: i64, at: f64, rough: f64, octaves: i32) -> f64 {
     })
 }
 
-/// The wind at height `y` (`EnvironLib.getWindSpeed`) in ten thousandths: it comes and goes, is
-/// stronger higher up and in bad weather, and half as strong under a roof of bedrock.
 pub fn wind(time: i64, y: i32, sky: bool, rain: bool, thunder: bool) -> i32 {
     if !sky {
         return 5000;
@@ -168,19 +150,18 @@ pub fn wind(time: i64, y: i32, sky: bool, rain: bool, thunder: bool) -> i32 {
     (10000.0 * wind) as i32
 }
 
-/// State of a `TileWindTurbine`; what it holds is the caller's.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TileWindTurbine {
     pub cond: BluePowerConductor,
-    /// The rotor that is unfolded.
+
     pub blades: Option<Rotor>,
     pub brakes: bool,
     pub power: i32,
     pub speed: i32,
     pub wind: i32,
-    /// Ticks of turning until the rotor wears.
+
     pub wear: i32,
-    /// The air felt along each line, and the line that is next.
+
     rays: Vec<u8>,
     tracer: usize,
     wait: u8,
@@ -214,8 +195,6 @@ impl TileWindTurbine {
         self.rays.clear();
     }
 
-    /// One tick with `slot` in the machine, whose front looks to `front`. `air` tells whether a
-    /// block, from the machine, is empty, and `wind` how it blows.
     pub fn tick(
         &mut self,
         slot: &mut Option<ItemStack>,
@@ -235,7 +214,7 @@ impl TileWindTurbine {
             None => {
                 self.blades = holds.filter(|&r| r.fits(front) && room(r));
             }
-            // The original's blades are blocks nothing can be put in; ours make way.
+
             Some(r) if !room(r) => self.fold(),
             Some(_) => {}
         }
@@ -252,7 +231,6 @@ impl TileWindTurbine {
         }
     }
 
-    /// Wears the rotor and puts its power in.
     fn turn(&mut self, slot: &mut Option<ItemStack>, front: Direction) {
         let Some(rotor) = self.blades else {
             return;
@@ -280,7 +258,6 @@ impl TileWindTurbine {
         }
     }
 
-    /// Feels along the next line of air.
     fn feel(&mut self, rotor: Rotor, front: Direction, air: impl Fn([i32; 3]) -> bool) {
         let (lines, far) = rotor.lines();
         self.rays.resize(lines, 0);
@@ -294,13 +271,12 @@ impl TileWindTurbine {
         self.tracer = (self.tracer + 1) % lines;
     }
 
-    /// Everything but the conductor's part, which its owner stores.
     pub fn from_nbt(nbt: &HashMap<String, String>) -> Self {
         fn read<T: std::str::FromStr>(nbt: &HashMap<String, String>, key: &str) -> Option<T> {
             nbt.get(key).and_then(|v| v.parse().ok())
         }
         let blades = read(nbt, "wmt").and_then(Rotor::numbered);
-        // A letter for each line, from `a` for no air.
+
         let rays = nbt.get("rays").map(String::as_str).unwrap_or_default();
         let rays: Vec<u8> = rays
             .bytes()
@@ -382,7 +358,7 @@ mod tests {
         run(&mut t, &mut slot, Direction::East, 289 * 20 + 40, |_| true);
         assert_eq!((t.power, t.speed), (5000, 5000));
         assert!(t.brakes && t.cond.voltage > BRAKE_ABOVE, "nothing takes it");
-        // A wall ten blocks off halves it.
+
         let mut t = TileWindTurbine::new();
         run(&mut t, &mut slot, Direction::East, 289 * 20 + 40, |p| {
             p[0] < 12
@@ -405,7 +381,7 @@ mod tests {
                 let (at, way) = r.line(n, front);
                 assert!(!room.contains(&at), "{r:?} {n}");
                 let back = std::array::from_fn(|i| at[i] - way[i]);
-                // The upper lines of the turbine pass over its blades.
+
                 assert!(room.contains(&back) || back[1] > 7, "{r:?} {n}");
             }
         }

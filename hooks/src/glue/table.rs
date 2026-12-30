@@ -1,5 +1,3 @@
-//! The project table: keeps its result slot in step with its grid.
-
 use super::bridge;
 use crate::{Entity, Game};
 use mod_api::{Identifier, RecipeInput};
@@ -29,13 +27,11 @@ fn lookup(game: &Game, grid: &[Option<rp2::ItemStack>; 9]) -> Crafting {
     }
 }
 
-/// What the plan item in the table's slot says.
 pub fn plan_of(items: &[Option<rp2::ItemStack>]) -> Option<Plan> {
     let item = items.get(project_table::PLAN_SLOT)?.as_ref()?;
     Plan::decode(bridge::custom_data_text(item.extra.as_deref()).get("plan")?)
 }
 
-/// Runs the table once; see `project_table::step`.
 fn run(game: &mut Game, pos: [i32; 3], e: &mut rp2::ModBlockEntity, open: bool) {
     let plan = plan_of(&e.items);
     let out = project_table::step(e, open, plan, |grid| lookup(game, grid));
@@ -51,7 +47,6 @@ fn run(game: &mut Game, pos: [i32; 3], e: &mut rp2::ModBlockEntity, open: bool) 
     }
 }
 
-/// True while someone has the table open.
 const OPEN: &str = "open";
 
 pub fn tick(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
@@ -62,7 +57,6 @@ pub fn tick(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     bridge::store(game, &before, &after, entity);
 }
 
-/// The number of players with the table at `pos` open changed, or it is about to break.
 pub fn viewers(game: &mut Game, pos: [i32; 3], viewers: u32) {
     if game.native_block(pos) != project_table::BLOCK_ID {
         return;
@@ -80,12 +74,11 @@ pub fn viewers(game: &mut Game, pos: [i32; 3], viewers: u32) {
     bridge::save(game, pos, &before, &after);
 }
 
-/// A shift-click on the result, by the acting player.
 pub fn craft_many(game: &mut Game, pos: [i32; 3], entity: &mut Entity) {
     let before = bridge::entity(game, entity);
     let mut after = before.clone();
     let plan = plan_of(&after.items);
-    // The recipes are read while the player is given things.
+
     let shared = std::cell::RefCell::new(&mut *game);
     let spill = project_table::craft_many(
         &mut after,

@@ -1,12 +1,7 @@
-//! Hooks `rules::connections` / `rules::ext_connections` into [`WireWorld`]: a wire placed or
-//! removed recomputes its own and its neighbours' connection masks, then the signal relaxes.
-
 use crate::core::spatial::WorldCoord;
 use crate::wiring::network::{Tile, WireWorld, CHANNELS};
 use crate::wiring::rules::{self, offset, BlockKind, Connectable, PowerClasses, RuleWorld};
 
-/// `RedPowerWiring.initialize`: the compatible connect-class pairs (0 vanilla, 1 red alloy,
-/// 2..=17 insulated colours, 18 cable, 19..=34 coloured cable, 64/65/67 gates and bus).
 pub fn wiring_classes() -> PowerClasses {
     let mut c = PowerClasses::new();
     c.add_compatible_mapping(0, 1);
@@ -28,7 +23,6 @@ pub fn wiring_classes() -> PowerClasses {
     c
 }
 
-/// Read-only [`RuleWorld`] view over a [`WireWorld`].
 pub struct WireView<'a> {
     pub world: &'a WireWorld,
     pub classes: &'a PowerClasses,
@@ -89,8 +83,7 @@ impl RuleWorld for WireView<'_> {
 }
 
 impl WireWorld {
-    /// Recompute the connection and corner masks of the wire at `pos` from its neighbours.
-    /// Returns whether either changed.
+
     pub fn refresh_connections(&mut self, pos: WorldCoord, classes: &PowerClasses) -> bool {
         let Some(Tile::Wire(w)) = self.tiles.get(&pos) else {
             return false;
@@ -117,8 +110,6 @@ impl WireWorld {
         changed
     }
 
-    /// Wires that can be affected by a change at `pos`: itself, its six neighbours and the
-    /// around-the-corner ring (every block within one step of those).
     fn nearby_wires(&self, pos: WorldCoord) -> Vec<WorldCoord> {
         let mut out = Vec::new();
         for dx in -2i32..=2 {
@@ -136,8 +127,6 @@ impl WireWorld {
         out
     }
 
-    /// Place (or replace) a tile, refresh the connections around it, and relax the signal
-    /// through the wires it touches. Returns the blocks to notify.
     pub fn place_tile(
         &mut self,
         pos: WorldCoord,
@@ -148,7 +137,6 @@ impl WireWorld {
         self.settle(pos, classes)
     }
 
-    /// Remove a tile and settle the neighbours.
     pub fn remove_tile(&mut self, pos: WorldCoord, classes: &PowerClasses) -> Vec<WorldCoord> {
         self.tiles.remove(&pos);
         self.settle(pos, classes)
@@ -184,7 +172,6 @@ mod tests {
     use super::*;
     use crate::wiring::network::{WireKind, WireNode, CON_DIR_MASKS};
 
-    /// Face -Y occupancy (bits 0..=3 on the bottom face).
     const FLOOR: u32 = 1 << 24;
 
     fn c(x: i32) -> WorldCoord {
@@ -192,7 +179,7 @@ mod tests {
     }
 
     fn floor_wire(kind: WireKind) -> Tile {
-        // The connectable mask of a floor wire: its face-0 bits (all four edges) plus the face.
+
         Tile::Wire(WireNode::placed(kind, 15 | FLOOR))
     }
 
@@ -222,7 +209,7 @@ mod tests {
         let Some(Tile::Wire(a)) = w.tiles.get(&c(1)) else {
             panic!()
         };
-        // Different insulated colours are not compatible classes.
+
         assert_eq!(a.connection_mask & CON_DIR_MASKS[5], 0);
         w.place_tile(c(3), floor_wire(WireKind::Red), &cl);
         let Some(Tile::Wire(b)) = w.tiles.get(&c(2)) else {

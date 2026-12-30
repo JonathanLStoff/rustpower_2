@@ -1,24 +1,15 @@
-//! World and player interaction event handlers (`WorldEvents.java`).
-//!
-//! Handlers:
-//! - Bonemeal fertilization on Flax crops and Rubber saplings.
-//! - Athame bonus drops against Endermen and Ender Dragon.
-//! - Seed bag automated seed collection on entity item pickup.
-
 use crate::crops::{flax_fertilize, FLAX_CROP_ID};
 use crate::trees::RUBBER_SAPLING_ID;
 use crate::ItemStack;
 
-/// Result of bonemeal fertilization.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BonemealResult {
-    /// Flax crop accelerated straight to ripe pair (meta 4 + upper half 5).
+
     FlaxRipe,
-    /// Rubber sapling triggered to grow into rubber tree.
+
     RubberTree,
 }
 
-/// Handles bonemeal right-click event (`WorldEvents.onBonemeal`).
 pub fn handle_bonemeal(
     block_id: &str,
     meta: u8,
@@ -44,7 +35,6 @@ pub fn handle_bonemeal(
     }
 }
 
-/// Extra drops rolled when killing an entity with Athame (`WorldEvents.onDeath`).
 pub fn handle_athame_kill(weapon_id: &str, victim_id: &str) -> Vec<ItemStack> {
     if weapon_id != "rustpower_2:athame" {
         return Vec::new();
@@ -57,7 +47,6 @@ pub fn handle_athame_kill(weapon_id: &str, victim_id: &str) -> Vec<ItemStack> {
     }
 }
 
-/// Automatic item insertion into held Seed Bag upon pickup (`WorldEvents.onPickupItem`).
 pub fn handle_seed_bag_pickup(held_item_id: &str, pickup_item: &ItemStack) -> bool {
     if held_item_id != "rustpower_2:seed_bag" {
         return false;
@@ -80,12 +69,11 @@ mod tests {
             handle_bonemeal("rustpower_2:flax_crop", 0, 15, true),
             Some(BonemealResult::FlaxRipe)
         );
-        // Already ripe
+
         assert_eq!(handle_bonemeal("rustpower_2:flax_crop", 4, 15, true), None);
-        // Darkness
+
         assert_eq!(handle_bonemeal("rustpower_2:flax_crop", 0, 8, true), None);
 
-        // Rubber sapling
         assert_eq!(
             handle_bonemeal("rustpower_2:rubber_sapling", 1, 15, true),
             Some(BonemealResult::RubberTree)

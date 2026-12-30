@@ -1,12 +1,6 @@
-//! Orientation math: quaternions, 3x3 rotation matrices and the 24 block orientations.
-//!
-//! Ports `Quat`, `Matrix3` and `MathLib` of RustPower 2 core. An orientation is `down * 4 + rot`
-//! with `down` in 0..6 (the face the part sits on) and `rot` in 0..4.
-
 use super::spatial::Vector3;
 use std::sync::OnceLock;
 
-/// Quaternion with scalar part `s`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Quat {
     pub x: f64,
@@ -33,14 +27,12 @@ impl Quat {
         Self { x, y, z, s }
     }
 
-    /// Rotation of `a` radians around the axis `(xi, yi, zi)`.
     pub fn around_axis(xi: f64, yi: f64, zi: f64, a: f64) -> Self {
         let h = a * 0.5;
         let sn = h.sin();
         Self::new(h.cos(), xi * sn, yi * sn, zi * sn)
     }
 
-    /// `self = self * q`.
     pub fn multiply(&mut self, q: &Self) {
         let ts = self.s * q.s - self.x * q.x - self.y * q.y - self.z * q.z;
         let tx = self.s * q.x + self.x * q.s - self.y * q.z + self.z * q.y;
@@ -49,7 +41,6 @@ impl Quat {
         *self = Self::new(ts, tx, ty, tz);
     }
 
-    /// RedPower's `rightMultiply` (the product with the vector part's cross sign flipped).
     pub fn right_multiply(&mut self, q: &Self) {
         let ts = self.s * q.s - self.x * q.x - self.y * q.y - self.z * q.z;
         let tx = self.s * q.x + self.x * q.s + self.y * q.z - self.z * q.y;
@@ -73,7 +64,6 @@ impl Quat {
         }
     }
 
-    /// Rotate `v` in place (`q v q*`).
     pub fn rotate(&self, v: &mut Vector3) {
         let ts = -self.x * v.x - self.y * v.y - self.z * v.z;
         let tx = self.s * v.x + self.y * v.z - self.z * v.y;
@@ -85,7 +75,6 @@ impl Quat {
     }
 }
 
-/// Row-major 3x3 matrix; vectors are rotated as row vectors (`v * M`).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Matrix3 {
     pub xx: f64,
@@ -140,7 +129,6 @@ impl Matrix3 {
         }
     }
 
-    /// Basis vector `n` (0 = x row, 1 = y row, otherwise z row).
     pub fn basis_vector(&self, n: usize) -> Vector3 {
         match n {
             0 => Vector3::new(self.xx, self.xy, self.xz),
@@ -201,17 +189,14 @@ fn tables() -> &'static ([Quat; 24], [Matrix3; 24]) {
     })
 }
 
-/// Matrix for orientation (`down` 0..6, `rot` 0..4). Out-of-range values wrap into 0..24.
 pub fn orient_matrix(down: usize, rot: usize) -> Matrix3 {
     tables().1[(down * 4 + rot) % 24]
 }
 
-/// Quaternion for orientation (`down` 0..6, `rot` 0..4).
 pub fn orient_quat(down: usize, rot: usize) -> Quat {
     tables().0[(down * 4 + rot) % 24]
 }
 
-/// `CoreLib.rotToSide`: side index (2..=5) a rotation 0..3 faces.
 pub fn rot_to_side(r: i32) -> i32 {
     match r {
         0 => 5,

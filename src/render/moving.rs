@@ -1,24 +1,15 @@
-//! What a machine's renderer draws while it runs or by what is beside it: the pump's slide
-//! (`TilePumpRenderer`) and the flanges of a pipe (`RenderPipe.renderFlanges`).
-
 use crate::Direction;
 
-/// A face to draw: its corners in blocks, from the top left against the clock as seen from its
-/// front, and where in its sprite it is, in pixels.
 pub type Quad = ([[f32; 3]; 4], [f32; 4]);
 
-/// The ticks of a pump's stroke, out and back.
 pub const STROKE: i64 = 16;
 
-/// How far the slide stands from the back of the pump, in blocks, `age` ticks into its strokes.
 pub fn slide(age: f32) -> f32 {
     let at = age.rem_euclid(STROKE as f32);
     let out = if at > 8.0 { 16.0 - at } else { at };
     0.375 + 0.3125 * out / 8.0
 }
 
-/// The side of the box `lo` to `hi` (in pixels) that faces `normal`, with `down` of the sprite
-/// along `along`.
 fn side(lo: [f32; 3], hi: [f32; 3], normal: [i32; 3], along: [i32; 3], uv: [f32; 4]) -> Quad {
     let across = [
         normal[1] * along[2] - normal[2] * along[1],
@@ -35,7 +26,6 @@ fn side(lo: [f32; 3], hi: [f32; 3], normal: [i32; 3], along: [i32; 3], uv: [f32;
     (corners, uv)
 }
 
-/// The collar of a pipe's end towards `d`: a plate two pixels thick.
 pub fn flange(d: Direction) -> [Quad; 6] {
     const FACE: [f32; 4] = [4.0, 4.0, 12.0, 12.0];
     const RIM: [f32; 4] = [4.0, 14.0, 12.0, 16.0];
@@ -61,8 +51,6 @@ pub fn flange(d: Direction) -> [Quad; 6] {
     ]
 }
 
-/// The pump's slide at the back of a pump whose front is to the north, for `slide` to move
-/// forward: its face plates are cut from one sprite and its edges from another.
 pub fn pump_slide() -> [(bool, Quad); 6] {
     const PLATE: [f32; 4] = [3.0, 3.0, 13.0, 13.0];
     const EDGE: [f32; 4] = [3.0, 13.0, 13.0, 16.0];
@@ -81,11 +69,9 @@ pub fn pump_slide() -> [(bool, Quad); 6] {
     ]
 }
 
-/// The sprites of the slide's plates and edges.
 pub const PLATE: &str = "rustpower_2:block/machine1_041";
 pub const EDGE: &str = "rustpower_2:block/machine1_042";
 
-/// The axis and degrees that turn what is drawn with its front to the north to face `front`.
 pub fn turn(front: &str) -> ([f32; 3], f32) {
     match front {
         "up" => ([1.0, 0.0, 0.0], 90.0),
@@ -97,8 +83,6 @@ pub fn turn(front: &str) -> ([f32; 3], f32) {
     }
 }
 
-/// Which ends of a pipe joined on the sides `joined` (a bit for each direction) have a flange:
-/// all of them where it turns or branches, and those at a neighbour that has one there.
 pub fn flanges(joined: u8, beside: impl Fn(usize) -> bool) -> u8 {
     let straight = matches!(joined, 0b11 | 0b1100 | 0b11_0000);
     let own = if straight || joined.count_ones() == 1 {
@@ -111,8 +95,6 @@ pub fn flanges(joined: u8, beside: impl Fn(usize) -> bool) -> u8 {
         .fold(own, |all, i| all | 1 << i)
 }
 
-/// What turns a wind turbine's blades: they were at `phase` at the game time `at`, and go on by
-/// `rate` a tick.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Spin {
     pub phase: i64,
@@ -121,10 +103,9 @@ pub struct Spin {
 }
 
 impl Spin {
-    /// One turn, at four millionths of a radian for each step.
+
     const TURN: f64 = std::f64::consts::TAU / 4.0e-6;
 
-    /// The spin from `now` on for blades of speed `speed`; None if it goes on as it does.
     pub fn changed(self, now: i64, speed: i32, brakes: bool) -> Option<Self> {
         let speed = i64::from(speed);
         let rate = if brakes { speed / 10 } else { speed };
@@ -136,7 +117,6 @@ impl Spin {
         })
     }
 
-    /// The degrees turned at `time` and a part of a tick.
     pub fn degrees(self, time: i64, partial: f32) -> f32 {
         let after = (time - self.at) as f64 + f64::from(partial);
         let steps = self.phase as f64 + self.rate as f64 * after;
@@ -144,9 +124,6 @@ impl Spin {
     }
 }
 
-/// How high the blulectric engine's plate stands and how far its gear has turned, in blocks and
-/// degrees, `age` ticks into a stroke of `speed` ticks out and as many back
-/// (`TileBlueEngineRenderer`).
 pub fn engine(age: f32, speed: f32) -> (f32, f32) {
     let f = if speed > 0.0 {
         (age / speed).rem_euclid(2.0)
@@ -157,7 +134,6 @@ pub fn engine(age: f32, speed: f32) -> (f32, f32) {
     (lift, 90.0 * f)
 }
 
-/// The faces of some of the engine's parts, moved by `by`, and the sprite each is cut from.
 pub fn engine_part(
     part: &[super::engine_parts::Part],
     by: [f32; 3],
@@ -169,7 +145,6 @@ pub fn engine_part(
     })
 }
 
-/// The axis and degrees that lay what stands upright towards `front`.
 pub fn lay(front: &str) -> ([f32; 3], f32) {
     match front {
         "north" => ([1.0, 0.0, 0.0], -90.0),
@@ -180,7 +155,6 @@ pub fn lay(front: &str) -> ([f32; 3], f32) {
     }
 }
 
-/// Where a turbine whose front faces `front` draws: min and max from its own corner, in blocks.
 pub fn reach(kind: u8, front: &str) -> Option<[f32; 6]> {
     match (kind, front) {
         (1, _) => Some([-2.6, 0.0, -2.6, 3.6, 9.0, 3.6]),
@@ -192,7 +166,6 @@ pub fn reach(kind: u8, front: &str) -> Option<[f32; 6]> {
     }
 }
 
-/// The faces of a rotor (`wmt` 1 the turbine, 2 the windmill) and their dye.
 pub fn rotor(kind: u8) -> impl Iterator<Item = (Quad, u32)> {
     use super::blades::{TURBINE, WINDMILL};
     let faces: &[_] = match kind {
@@ -237,7 +210,7 @@ mod tests {
             assert_eq!(sum, [0; 3], "a face each way");
             let out = d.offset();
             for (corners, _) in quads {
-                // Every corner lies in the outer two pixels of the block.
+
                 for p in corners {
                     let far: f32 = (0..3).map(|i| (p[i] - 0.5) * out[i] as f32).sum();
                     assert!((0.375..=0.5).contains(&far), "{d:?} {p:?}");

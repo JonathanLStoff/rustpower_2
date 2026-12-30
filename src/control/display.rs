@@ -1,9 +1,3 @@
-//! Display / Monitor terminal Redbus peripheral (BlockPeripheral meta 0, §2.7).
-//!
-//! Port of `TileDisplay` (character buffer, hardware blitter, keyboard ring buffer,
-//! Redbus MMIO interface at address 1), `ContainerDisplay` (RLE screen synchronization)
-//! and `GuiDisplay` (key code translation and 350x230 native screen layout).
-
 use rekkit_core::side::Direction;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -11,34 +5,29 @@ use std::collections::HashMap;
 pub const BLOCK_ID_DISPLAY: &str = "rustpower_2:display";
 pub const BLOCK_ID_MONITOR: &str = "rustpower_2:monitor";
 
-/// 80 columns x 50 rows character matrix terminal.
 pub const COLS: usize = 80;
 pub const ROWS: usize = 50;
-pub const SCREEN_SIZE: usize = COLS * ROWS; // 4,000 bytes
+pub const SCREEN_SIZE: usize = COLS * ROWS;
 pub const KB_SIZE: usize = 16;
 pub const DEFAULT_RB_ADDR: i32 = 1;
 pub const REDBUS_CONNECT_CLASS: i32 = 66;
-pub const CONNECTABLE_MASK_ALL: u32 = 16777215; // 0x00FF_FFFF: all 6 faces
+pub const CONNECTABLE_MASK_ALL: u32 = 16777215;
 
-/// Native screen dimensions for terminal GUI.
 pub const GUI_WIDTH: f32 = 350.0;
 pub const GUI_HEIGHT: f32 = 230.0;
 
-/// Hardware blitter modes (`TileDisplay.runblitter`).
 pub const BLIT_MODE_IDLE: u8 = 0;
-/// Mode 1: fill rectangle `[blit_xd, blit_yd, blit_w, blit_h]` with character `blit_xs`.
+
 pub const BLIT_MODE_FILL: u8 = 1;
-/// Mode 2: invert character bits (`^ 128`, XOR 0x80) in rectangle.
+
 pub const BLIT_MODE_INVERT: u8 = 2;
-/// Mode 3: copy rectangle from `(blit_xs, blit_ys)` to `(blit_xd, blit_yd)` of dimensions `(blit_w, blit_h)`.
+
 pub const BLIT_MODE_COPY: u8 = 3;
 
-/// Cursor display modes (`cursMode`).
 pub const CURS_MODE_OFF: u8 = 0;
 pub const CURS_MODE_SOLID: u8 = 1;
 pub const CURS_MODE_BLINK: u8 = 2;
 
-/// Redbus MMIO register definitions.
 pub const REG_MEM_ROW: usize = 0;
 pub const REG_CURS_X: usize = 1;
 pub const REG_CURS_Y: usize = 2;
@@ -56,51 +45,50 @@ pub const REG_BLIT_H: usize = 13;
 pub const REG_ROW_MEMORY_START: usize = 16;
 pub const REG_ROW_MEMORY_END: usize = 96;
 
-/// Display / Monitor peripheral state (`TileDisplay`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Display {
-    /// 4,000-byte character matrix (80x50), initialized to ASCII space (32).
+
     pub screen: Vec<u8>,
-    /// Horizontal rotation index `0..=3` (East=0, South=1, West=2, North=3).
+
     pub rotation: i32,
-    /// Active 80-byte memory window row (`0..=49`).
+
     pub mem_row: u8,
-    /// Cursor X position (`0..=79`).
+
     pub curs_x: u8,
-    /// Cursor Y position (`0..=49`).
+
     pub curs_y: u8,
-    /// Cursor mode: 0 = off, 1 = solid block, 2 = blink.
+
     pub curs_mode: u8,
-    /// Keyboard ring buffer read head index (`0..=15`).
+
     pub kb_start: u8,
-    /// Keyboard ring buffer write tail index (`0..=15`).
+
     pub kb_pos: u8,
-    /// 16-key keyboard input ring buffer.
+
     pub kb_buf: [u8; KB_SIZE],
-    /// Blitter source X (or fill character byte).
+
     pub blit_xs: u8,
-    /// Blitter source Y.
+
     pub blit_ys: u8,
-    /// Blitter destination X.
+
     pub blit_xd: u8,
-    /// Blitter destination Y.
+
     pub blit_yd: u8,
-    /// Blitter rectangle width.
+
     pub blit_w: u8,
-    /// Blitter rectangle height.
+
     pub blit_h: u8,
-    /// Blitter operational mode: 0=idle, 1=fill, 2=invert, 3=block copy.
+
     pub blit_mode: u8,
-    /// Redbus peripheral device address (default 1).
+
     pub rbaddr: i32,
-    /// Dirty flag indicating video memory or registers changed.
+
     pub dirty: bool,
 }
 
 impl Default for Display {
     fn default() -> Self {
         Self {
-            screen: vec![32; SCREEN_SIZE], // ASCII space (32), exactly as TileDisplay() constructor
+            screen: vec![32; SCREEN_SIZE],
             rotation: 0,
             mem_row: 0,
             curs_x: 0,
@@ -123,18 +111,15 @@ impl Default for Display {
 }
 
 impl Display {
-    /// Create a new `Display` initialized to default state with empty space screen.
+
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Calculate rotation index `0..=3` from entity placer's yaw:
-    /// `floor(yaw * 4 / 360 + 0.5) + 1 & 3` (`TileDisplay.onBlockPlaced`).
     pub fn rotation_from_yaw(yaw: f32) -> i32 {
         ((yaw * 4.0 / 360.0 + 0.5).floor() as i32 + 1) & 3
     }
 
-    /// Map horizontal rotation index to Minecraft `Direction`.
     pub fn rot_to_direction(rot: i32) -> Direction {
         match rot & 3 {
             0 => Direction::East,
@@ -144,36 +129,27 @@ impl Display {
         }
     }
 
-    /// Get Redbus device address (`IRedbusConnectable.rbGetAddr`).
     pub const fn rb_get_addr(&self) -> i32 {
         self.rbaddr
     }
 
-    /// Set Redbus device address (`IRedbusConnectable.rbSetAddr`).
     pub fn rb_set_addr(&mut self, addr: i32) {
         self.rbaddr = addr;
         self.dirty = true;
     }
 
-    /// Redbus connection mask: connects in all 6 directions (`TileDisplay.getConnectableMask`).
     pub const fn connectable_mask() -> u32 {
         CONNECTABLE_MASK_ALL
     }
 
-    /// Redbus connect class: class 66 for ribbon cables (`TileDisplay.getConnectClass`).
     pub const fn connect_class(_side: i32) -> i32 {
         REDBUS_CONNECT_CLASS
     }
 
-    /// Corner power mode (`TileDisplay.getCornerPowerMode`).
     pub const fn corner_power_mode() -> i32 {
         0
     }
 
-    /// Redbus MMIO register read (`TileDisplay.rbRead`).
-    ///
-    /// Registers 16..96 map to the 80 characters of `mem_row`.
-    /// Registers 0..13 map control, cursor, keyboard and blitter registers.
     pub fn rb_read(&self, reg: usize) -> u8 {
         if (REG_ROW_MEMORY_START..REG_ROW_MEMORY_END).contains(&reg) {
             let offset = self.mem_row as usize * COLS + (reg - REG_ROW_MEMORY_START);
@@ -198,7 +174,6 @@ impl Display {
         }
     }
 
-    /// Redbus MMIO register write (`TileDisplay.rbWrite`).
     pub fn rb_write(&mut self, reg: usize, dat: u8) {
         self.dirty = true;
         if (REG_ROW_MEMORY_START..REG_ROW_MEMORY_END).contains(&reg) {
@@ -227,8 +202,6 @@ impl Display {
         }
     }
 
-    /// Push a key byte into the 16-key keyboard buffer (`TileDisplay.pushKey`).
-    /// Drops the key if the ring buffer is full. Returns true if queued.
     pub fn push_key(&mut self, b: u8) -> bool {
         let np = (self.kb_pos + 1) & 15;
         if np != self.kb_start {
@@ -241,7 +214,6 @@ impl Display {
         }
     }
 
-    /// Pop a key byte from the keyboard buffer.
     pub fn pop_key(&mut self) -> Option<u8> {
         if self.kb_start == self.kb_pos {
             None
@@ -253,7 +225,6 @@ impl Display {
         }
     }
 
-    /// Peek at the current key under `kb_start` without advancing the pointer.
     pub fn peek_key(&self) -> Option<u8> {
         if self.kb_start == self.kb_pos {
             None
@@ -262,18 +233,15 @@ impl Display {
         }
     }
 
-    /// Number of keys queued in the keyboard ring buffer.
     pub fn key_count(&self) -> usize {
         ((self.kb_pos + 16 - self.kb_start) & 15) as usize
     }
 
-    /// Clear the entire 80x50 character screen to a given character byte.
     pub fn clear_screen(&mut self, fill: u8) {
         self.screen.fill(fill);
         self.dirty = true;
     }
 
-    /// Scroll display up by `lines` rows, filling revealed bottom lines with spaces.
     pub fn scroll_up(&mut self, lines: usize) {
         if lines == 0 {
             return;
@@ -292,7 +260,6 @@ impl Display {
         self.blit_mode = BLIT_MODE_COPY;
         self.run_blitter();
 
-        // Clear bottom rows to spaces
         self.blit_xs = 32;
         self.blit_xd = 0;
         self.blit_yd = copy_rows as u8;
@@ -302,13 +269,10 @@ impl Display {
         self.run_blitter();
     }
 
-    /// World tick update (`TileDisplay.g()`): runs the hardware blitter if scheduled.
-    /// Returns true if the screen was modified.
     pub fn tick(&mut self) -> bool {
         self.run_blitter()
     }
 
-    /// Execute scheduled blitter operation (`TileDisplay.runblitter`).
     pub fn run_blitter(&mut self) -> bool {
         if self.blit_mode == BLIT_MODE_IDLE {
             return false;
@@ -350,7 +314,7 @@ impl Display {
                 } else if m == BLIT_MODE_COPY {
                     let (w, h) = (w as usize, h as usize);
                     let soffs = self.blit_ys as usize * COLS + self.blit_xs as usize;
-                    // Forward row-major copy without overlap buffering, matching original Java behavior
+
                     for j in 0..h {
                         for i in 0..w {
                             self.screen[doffs + COLS * j + i] = self.screen[soffs + COLS * j + i];
@@ -365,7 +329,6 @@ impl Display {
         true
     }
 
-    /// Encode into Horizon block entity NBT string map.
     pub fn to_nbt_map(&self) -> HashMap<String, String> {
         let mut map = HashMap::new();
         map.insert("rot".into(), self.rotation.to_string());
@@ -384,18 +347,15 @@ impl Display {
         map.insert("blmd".into(), self.blit_mode.to_string());
         map.insert("rbaddr".into(), self.rbaddr.to_string());
 
-        // Hex encode 4000-byte video buffer
         let fb_hex: String = self.screen.iter().map(|b| format!("{b:02x}")).collect();
         map.insert("fb".into(), fb_hex);
 
-        // Hex encode 16-byte keyboard buffer
         let kbb_hex: String = self.kb_buf.iter().map(|b| format!("{b:02x}")).collect();
         map.insert("kbb".into(), kbb_hex);
 
         map
     }
 
-    /// Decode from Horizon block entity NBT string map.
     pub fn from_nbt_map(map: &HashMap<String, String>) -> Self {
         let mut d = Self::default();
 
@@ -447,8 +407,6 @@ impl Display {
         d
     }
 
-    /// Compute RLE delta update between current screen and `prev_screen` (`ContainerDisplay.getDisplayRLE`).
-    /// Copies updated bytes into `prev_screen`.
     pub fn get_display_rle(&self, prev_screen: &mut [u8]) -> Option<Vec<u8>> {
         let mut rle = RleCompressor::new();
         let len = SCREEN_SIZE.min(prev_screen.len());
@@ -462,11 +420,6 @@ impl Display {
     }
 }
 
-/// Key code translation matching `GuiDisplay.a(char, int)`.
-///
-/// Modifiers: shift -> 64, ctrl -> 32.
-/// LWJGL special keys: 199=Home(132), 200=Up(128), 203=Left(130), 205=Right(131),
-/// 207=End(133), 208=Down(129), 210=Insert(134).
 pub fn encode_key(ch: char, lwjgl: i32, shift: bool, ctrl: bool) -> Option<u8> {
     let ch = if ch == '\n' { '\r' } else { ch };
     let m = (if shift { 64 } else { 0 }) | (if ctrl { 32 } else { 0 });
@@ -489,7 +442,6 @@ pub fn encode_key(ch: char, lwjgl: i32, shift: bool, ctrl: bool) -> Option<u8> {
     })
 }
 
-/// Streaming RLE compressor (`ContainerDisplay.RLECompressor`).
 #[derive(Debug)]
 pub struct RleCompressor {
     output: Vec<u8>,
@@ -624,7 +576,6 @@ impl RleCompressor {
     }
 }
 
-/// Decompress a `ContainerDisplay` RLE screen update into `out` (`ContainerDisplay.decompress`).
 pub fn rle_decompress(compress: &[u8], out: &mut [u8]) {
     let (mut opos, mut i) = (0usize, 0usize);
     while i < compress.len() {
@@ -664,16 +615,15 @@ mod tests {
         assert_eq!(d.rbaddr, 1);
         assert_eq!(d.curs_mode, CURS_MODE_BLINK);
         assert_eq!(d.screen.len(), SCREEN_SIZE);
-        assert!(d.screen.iter().all(|&b| b == 32)); // Initialized with ASCII space
+        assert!(d.screen.iter().all(|&b| b == 32));
         assert_eq!(Display::connectable_mask(), 16777215);
         assert_eq!(Display::connect_class(0), 66);
         assert_eq!(Display::corner_power_mode(), 0);
 
-        // Yaw to horizontal rotation
-        assert_eq!(Display::rotation_from_yaw(0.0), 1); // South
-        assert_eq!(Display::rotation_from_yaw(90.0), 2); // West
-        assert_eq!(Display::rotation_from_yaw(180.0), 3); // North
-        assert_eq!(Display::rotation_from_yaw(270.0), 0); // East
+        assert_eq!(Display::rotation_from_yaw(0.0), 1);
+        assert_eq!(Display::rotation_from_yaw(90.0), 2);
+        assert_eq!(Display::rotation_from_yaw(180.0), 3);
+        assert_eq!(Display::rotation_from_yaw(270.0), 0);
 
         assert_eq!(Display::rot_to_direction(0), Direction::East);
         assert_eq!(Display::rot_to_direction(1), Direction::South);
@@ -684,14 +634,13 @@ mod tests {
     #[test]
     fn test_display_character_buffer_write_level3() {
         let mut d = Display::new();
-        // Row selection and clamp
+
         d.rb_write(REG_MEM_ROW, 200);
         assert_eq!(d.rb_read(REG_MEM_ROW), 49);
 
         d.rb_write(REG_MEM_ROW, 5);
         assert_eq!(d.rb_read(REG_MEM_ROW), 5);
 
-        // Write row character buffer via registers 16..96
         d.rb_write(16, b'H');
         d.rb_write(17, b'E');
         d.rb_write(18, b'L');
@@ -711,7 +660,6 @@ mod tests {
         assert_eq!(d.rb_read(20), b'O');
         assert_eq!(d.rb_read(95), b'!');
 
-        // Cursor coordinates and modes
         d.rb_write(REG_CURS_X, 42);
         d.rb_write(REG_CURS_Y, 24);
         d.rb_write(REG_CURS_MODE, CURS_MODE_SOLID);
@@ -724,7 +672,6 @@ mod tests {
     fn test_display_blitter_scrolling_and_area_fill_level3() {
         let mut d = Display::new();
 
-        // 1. Area fill (mode 1)
         d.rb_write(REG_BLIT_XD, 10);
         d.rb_write(REG_BLIT_YD, 5);
         d.rb_write(REG_BLIT_W, 20);
@@ -743,7 +690,6 @@ mod tests {
         assert_eq!(d.screen[4 * COLS + 10], 32);
         assert_eq!(d.screen[5 * COLS + 9], 32);
 
-        // 2. Invert mode (mode 2)
         d.rb_write(REG_BLIT_XD, 10);
         d.rb_write(REG_BLIT_YD, 5);
         d.rb_write(REG_BLIT_W, 5);
@@ -755,14 +701,11 @@ mod tests {
         assert_eq!(d.screen[5 * COLS + 14], b'#' ^ 0x80);
         assert_eq!(d.screen[5 * COLS + 15], b'#');
 
-        // 3. Block copy / Terminal scrolling (mode 3)
-        // Put text on row 1
         d.rb_write(REG_MEM_ROW, 1);
         for col in 0..10 {
             d.rb_write(REG_ROW_MEMORY_START + col, b'0' + col as u8);
         }
 
-        // Scroll up by copying row 1 to row 0
         d.rb_write(REG_BLIT_XS, 0);
         d.rb_write(REG_BLIT_YS, 1);
         d.rb_write(REG_BLIT_XD, 0);
@@ -775,7 +718,6 @@ mod tests {
         assert_eq!(d.screen[0], b'0');
         assert_eq!(d.screen[9], b'9');
 
-        // Full terminal scroll helper
         d.clear_screen(b'.');
         d.screen[COLS] = b'T';
         d.screen[COLS + 1] = b'E';
@@ -788,7 +730,7 @@ mod tests {
         assert_eq!(d.screen[2], b'S');
         assert_eq!(d.screen[3], b'T');
         assert_eq!(d.screen[COLS], b'.');
-        // Bottom row was cleared to space (32)
+
         assert_eq!(d.screen[(ROWS - 1) * COLS], 32);
     }
 
@@ -798,21 +740,18 @@ mod tests {
         assert_eq!(d.key_count(), 0);
         assert_eq!(d.pop_key(), None);
 
-        // Push 15 keys (ring capacity is 15 keys with 1 sentinel)
         for i in 1..=15u8 {
             assert!(d.push_key(i));
         }
         assert_eq!(d.key_count(), 15);
-        // 16th key is dropped when buffer is full
+
         assert!(!d.push_key(99));
         assert_eq!(d.key_count(), 15);
 
-        // Read through Redbus MMIO reg 6
         assert_eq!(d.rb_read(REG_KB_DATA), 1);
         assert_eq!(d.pop_key(), Some(1));
         assert_eq!(d.rb_read(REG_KB_DATA), 2);
 
-        // Push wrapped
         assert!(d.push_key(100));
         assert_eq!(d.key_count(), 15);
     }
@@ -847,10 +786,8 @@ mod tests {
         let mut d = Display::new();
         let mut shadow = vec![32u8; SCREEN_SIZE];
 
-        // No changes -> get_display_rle returns None
         assert_eq!(d.get_display_rle(&mut shadow), None);
 
-        // Make changes
         d.screen[0] = b'R';
         d.screen[1] = b'E';
         d.screen[2] = b'D';
@@ -870,11 +807,11 @@ mod tests {
 
     #[test]
     fn test_key_encoding_modifiers() {
-        assert_eq!(encode_key('\0', 200, false, false), Some(128)); // Up
-        assert_eq!(encode_key('\0', 208, true, false), Some(129 | 64)); // Shift+Down
-        assert_eq!(encode_key('\0', 203, false, true), Some(130 | 32)); // Ctrl+Left
-        assert_eq!(encode_key('\0', 205, true, true), Some(131 | 96)); // Ctrl+Shift+Right
-        assert_eq!(encode_key('\n', 28, false, false), Some(13)); // Enter -> \r (13)
+        assert_eq!(encode_key('\0', 200, false, false), Some(128));
+        assert_eq!(encode_key('\0', 208, true, false), Some(129 | 64));
+        assert_eq!(encode_key('\0', 203, false, true), Some(130 | 32));
+        assert_eq!(encode_key('\0', 205, true, true), Some(131 | 96));
+        assert_eq!(encode_key('\n', 28, false, false), Some(13));
         assert_eq!(encode_key('A', 30, false, false), Some(b'A'));
         assert_eq!(encode_key('z', 44, false, false), Some(b'z'));
         assert_eq!(encode_key('ÿ', 0, false, false), None);
