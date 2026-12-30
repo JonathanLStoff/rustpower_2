@@ -4,7 +4,9 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 authors = ["Jonathan Stoff (@JonathanLStoff)", "Rekkit Contributors"]
-repository = "https://github.com/JonathanLStoff/rustpower_2"[lib]
+repository = "https://github.com/JonathanLStoff/rustpower_2"
+
+[lib]
 name = "rustpower_2_hooks"
 path = "src/lib.rs"
 
