@@ -19,5 +19,5 @@ Clean-room Rust implementation for the Horizon engine inspired by classic **RedP
 - Server + client mod (`side = "both"`); all machines, wiring, and automation run where the host installs the mod.
 - No runtime file I/O (only unit tests touch temp files), no network access, no subprocesses, and no `unsafe` code.
 """
-authors = ["Rekkit Contributors"]
+authors = ["Jonathan Stoff (@JonathanLStoff)", "Rekkit Contributors"]
 license = "MIT"

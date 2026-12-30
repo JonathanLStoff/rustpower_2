@@ -2,6 +2,8 @@
 name = "rustpower_2"
 version = "0.1.16"
 edition = "2021"
+authors = ["Jonathan Stoff (@JonathanLStoff)", "Rekkit Contributors"]
+repository = "https://github.com/JonathanLStoff/rustpower_2"
 
 [dependencies]
 rekkit_core = { path = "../../crates/rekkit_core" }
