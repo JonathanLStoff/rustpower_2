@@ -1,6 +1,6 @@
 # RustPower 2
 
-Clean-room Rust implementation for the Horizon engine inspired by classic **RedPower 2** (originally by Eloraam). Written from scratch in Rust with newly created original assets — contains no code, textures, models, sounds, icons, or language files from the original Java mod or Minecraft.
+Based on [RedPower 2](http://www.eloraam.com/) by Eloraam. The original was read, decompiled, to learn how it behaves. The textures are new pictures.
 
 ## Features
 - **Core & Microblocks**: 1/8th fractional slabs, panels, covers, hollow covers, strips, corners, and Alloy Furnace metallurgy.
