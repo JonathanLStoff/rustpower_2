@@ -6,7 +6,7 @@ summary = "Modular automation, red alloy & bundled wiring, integrated logic gate
 description = """
 # RustPower 2
 
-Based on [RedPower 2](http://www.eloraam.com/) by Eloraam. The original was read, decompiled, to learn how it behaves. The textures are new pictures.
+Based on [RedPower 2](http://www.eloraam.com/) by Eloraam.
 
 ## Features
 - **Core & Microblocks**: 1/8th fractional slabs, panels, covers, hollow covers, strips, corners, and Alloy Furnace metallurgy.
