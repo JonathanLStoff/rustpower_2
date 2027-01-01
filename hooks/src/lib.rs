@@ -1112,6 +1112,7 @@ impl mod_api::Hooks for RedPower {
             if glue::tubes::weight(&id).is_some() && *name != "accelerator" {
                 glue::tubes::opens(r, &kind);
             }
+            glue::power::opens(r, &kind, &id);
             if *name == "pipe" {
                 glue::liquids::opens(r, &kind);
             }

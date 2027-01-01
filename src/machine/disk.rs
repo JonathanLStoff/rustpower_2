@@ -177,8 +177,8 @@ impl FloppyDisk {
         }
         match self.disk_type {
             FloppyDiskType::Blank => "Blank Floppy Disk".into(),
-            FloppyDiskType::ForthBoot => "RedPower Forth Boot Disk".into(),
-            FloppyDiskType::ForthExtra => "RedPower Forth Extra Disk".into(),
+            FloppyDiskType::ForthBoot => "RustForth Boot Disk".into(),
+            FloppyDiskType::ForthExtra => "RustForth Extra Disk".into(),
         }
     }
 
@@ -711,7 +711,7 @@ mod tests {
         drive.rb_write(130, 4);
         drive.tick_self();
         assert_eq!(drive.rb_read(130), 0);
-        assert_eq!(drive.databuf[0], 0x18);
+        assert_eq!(&drive.databuf[..2], b"RF");
 
         drive.rb_write(130, 5);
         drive.tick_self();
@@ -733,7 +733,7 @@ mod tests {
         drive.rb_write(130, 4);
         drive.tick_self();
         assert_eq!(drive.rb_read(130), 0);
-        assert_eq!(drive.databuf[0], 0x18);
+        assert_eq!(&drive.databuf[..2], b"RF");
     }
 
     #[test]

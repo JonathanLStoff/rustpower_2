@@ -1,6 +1,6 @@
 [package]
 name = "rustpower_2"
-version = "0.1.16"
+version = "0.1.17"
 edition = "2021"
 authors = ["Jonathan Stoff (@JonathanLStoff)", "Rekkit Contributors"]
 repository = "https://github.com/JonathanLStoff/rustpower_2"

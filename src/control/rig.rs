@@ -346,7 +346,7 @@ mod tests {
         bench.cpu.warm_boot();
         bench.run(600);
         let text = bench.text();
-        assert!(text.contains("MineOS V1.2 Initialized"), "{text:?}");
+        assert!(text.contains("RustForth 1.0"), "{text:?}");
         bench.type_line("6 7 * .");
         let text = bench.text();
         assert!(text.contains("42"), "no sum: {text:?}");
@@ -402,7 +402,7 @@ mod tests {
         }
 
         bench.type_line("100 7 / .");
-        assert!(bench.text().contains("100 7 / . 2"));
+        assert!(bench.text().contains("100 7 / . 14"));
     }
 
     #[test]
@@ -423,6 +423,6 @@ mod tests {
         bench.devices[1] = Device::Disk(Box::default());
         bench.cpu.warm_boot();
         bench.run(100);
-        assert_eq!(bench.text(), "");
+        assert!(bench.text().contains("No disk."), "{}", bench.text());
     }
 }

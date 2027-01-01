@@ -37,6 +37,42 @@ fn capacitance(block: &str) -> Option<f64> {
     })
 }
 
+const FULL_VOLTS: f64 = 100.0;
+const FULL_HIGH_VOLTS: f64 = 10_000.0;
+
+struct Node(mod_api::BlockSide);
+
+impl rekkit_hooks::energies::BluNode for Node {
+    fn fill(&self, host: &mut dyn mod_api::ServerHost) {
+        let mut game = Game::at(host, self.0.level);
+        let block = game.native_block(self.0.pos);
+        let Some(cap) = capacitance(&block) else {
+            return;
+        };
+        let volts = if block == HIGH_WIRE {
+            FULL_HIGH_VOLTS
+        } else {
+            FULL_VOLTS
+        };
+        game.native_with_mod_block_entity(self.0.pos, |e| {
+            let mut c = conductor(&e.nbt, cap);
+            if c.voltage < volts {
+                c.charge = volts * cap;
+                c.voltage = volts;
+                put_conductor(&mut e.nbt, &c);
+            }
+        });
+    }
+}
+
+pub fn opens(r: &mut dyn mod_api::Registrar, kind: &mod_api::BlockEntityTypeKey, id: &str) {
+    if capacitance(id).is_some() {
+        r.block_entity_capability(&rekkit_hooks::energies::BLUTRICITY, kind, |_, at| {
+            Some(Box::new(Node(at)))
+        });
+    }
+}
+
 fn number(nbt: &mod_api::Compound, key: &str) -> f64 {
     use mod_api::Tag;
     match nbt.get(&key.into()) {

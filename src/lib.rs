@@ -2016,7 +2016,7 @@ impl DiskDriveState {
         Self {
             sectors: vec![0u8; Self::TOTAL_SIZE],
             serial_number: 1001,
-            label: "RedPower Forth Disk".into(),
+            label: "RustForth Disk".into(),
         }
     }
 
@@ -3559,7 +3559,7 @@ mod tests {
         assert!(drive.execute_redbus(1, 0, &mut buf));
         assert!(std::str::from_utf8(&buf)
             .unwrap()
-            .contains("RedPower Forth"));
+            .contains("RustForth"));
 
         buf = [42u8; 128];
         assert!(drive.execute_redbus(5, 10, &mut buf));
