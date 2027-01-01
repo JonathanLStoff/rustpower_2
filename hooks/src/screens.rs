@@ -401,23 +401,23 @@ pub fn item_lines(id: &str, lines: &mut Vec<(Text, u32)>) {
         "rustpower_2:voltmeter" => {
             lines.push((
                 Text::literal("Measures Blutricity voltage and charge"),
-                0xAAAAAA,
+                0xFFAA_AAAA,
             ));
         }
         "rustpower_2:canvas_bag" => {
             lines.push((
                 Text::literal("27-slot portable canvas storage bag"),
-                0xAAAAAA,
+                0xFFAA_AAAA,
             ));
         }
         "rustpower_2:battery_powered" => {
             lines.push((
                 Text::literal("Stored Energy: 1000 / 1000 EU (100V)"),
-                0x55FF55,
+                0xFF55_FF55,
             ));
         }
         "rustpower_2:battery_empty" => {
-            lines.push((Text::literal("Stored Energy: 0 / 1000 EU"), 0x888888));
+            lines.push((Text::literal("Stored Energy: 0 / 1000 EU"), 0xFF88_8888));
         }
         "rustpower_2:wood_sickle"
         | "rustpower_2:stone_sickle"
@@ -429,11 +429,11 @@ pub fn item_lines(id: &str, lines: &mut Vec<(Text, u32)>) {
         | "rustpower_2:sapphire_sickle" => {
             lines.push((
                 Text::literal("Reaps crops and leaves in a 3x3x3 area"),
-                0xAAAAAA,
+                0xFFAA_AAAA,
             ));
         }
         "rustpower_2:athame" => {
-            lines.push((Text::literal("+25 Damage vs Endermen"), 0xFFAA00));
+            lines.push((Text::literal("+25 Damage vs Endermen"), 0xFF00_AAFF));
         }
         _ => {}
     }

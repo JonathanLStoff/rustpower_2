@@ -1,7 +1,12 @@
 {
-  "replace": false,
   "values": [
-    "rustpower_2:disjunction",
-    "rustpower_2:vorpal"
+    {
+      "id": "rustpower_2:disjunction",
+      "required": false
+    },
+    {
+      "id": "rustpower_2:vorpal",
+      "required": false
+    }
   ]
 }

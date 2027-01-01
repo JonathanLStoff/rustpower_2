@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashSet, VecDeque};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StoneKind {
@@ -135,36 +135,6 @@ pub enum BlockClass {
     Other,
 }
 
-#[derive(Default)]
-pub struct VolcanoSpread {
-    pub queue: VecDeque<(i32, i32, i32)>,
-    pub power: HashMap<(i32, i32), i32>,
-}
-
-impl VolcanoSpread {
-    pub fn add(&mut self, x: i32, y: i32, z: i32, p: i32) {
-        if p > 0 && self.power.get(&(x, z)).is_none_or(|&o| p > o) {
-            self.queue.push_back((x, y, z));
-            self.power.insert((x, z), p);
-        }
-    }
-
-    pub fn search(&mut self, x: i32, y: i32, z: i32, p: i32, rng: &mut impl FnMut(u32) -> u32) {
-        let rp = rng(16);
-        let q = |bit: u32| if rp & bit > 0 { p - 1 } else { p };
-        self.add(x - 1, y, z, q(1));
-        self.add(x + 1, y, z, q(2));
-        self.add(x, y, z - 1, q(4));
-        self.add(x, y, z + 1, q(8));
-    }
-}
-
-pub fn volcano_params(rng: &mut impl FnMut(u32) -> u32) -> (i32, i32) {
-    let head = 3 + rng(4) as i32;
-    let spread = rng(3) as i32;
-    (head, spread)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -199,19 +169,5 @@ mod tests {
         assert_eq!(r[0], (0, 10, 0));
         assert!(marble_fill((0, 12, 0), 5, f).is_none());
         assert!(marble_fill((0, 0, 0), 5, |_, _, _| BlockClass::Air).is_none());
-    }
-
-    #[test]
-    fn volcano_spread_keeps_best_power() {
-        let mut v = VolcanoSpread::default();
-        v.add(1, 5, 1, 2);
-        v.add(1, 5, 1, 2);
-        v.add(1, 6, 1, 3);
-        v.add(2, 5, 2, 0);
-        assert_eq!(v.queue.len(), 2);
-        let mut rng = |_b: u32| 15;
-        let mut s = VolcanoSpread::default();
-        s.search(0, 0, 0, 3, &mut rng);
-        assert_eq!(s.power[&(-1, 0)], 2);
     }
 }

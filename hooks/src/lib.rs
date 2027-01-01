@@ -20,8 +20,7 @@ use mod_api::{
     ScreenCharTypedPreEvent, ScreenClickEvent, ScreenDrawV2Event, ScreenEvent,
     ScreenKeyPressedPreEvent, ScreenMouseButtonPressedPreEvent, ScreenTooltipEvent, ServerHost,
     SetPlacedByEvent, Tag, Text, TickBlockEvent, TriState, UpdateShapeEvent, UseItemEvent,
-    UseItemOnEvent, UseOnEvent, UseWithoutItemEvent,
-};
+    UseItemOnEvent, UseOnEvent, UseWithoutItemEvent, PlayerContainerOpenEvent, RightClickItemEvent};
 use rp2::flora::Near;
 use rp2::machine::project_table::Plan;
 
@@ -999,6 +998,18 @@ impl mod_api::Hooks for RedPower {
         Flow::Continue
     }
 
+    fn player_container_open(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut PlayerContainerOpenEvent<'_>,
+    ) {
+        rekkit_hooks::clicks::menu_opened(host, event);
+    }
+
+    fn right_click_item(&self, host: HostSide, event: &mut RightClickItemEvent<'_>) -> Flow {
+        rekkit_hooks::clicks::block_goes_first(host, event)
+    }
+
     fn attack_entity(
         &self,
         host: &mut dyn ServerHost,
@@ -1053,7 +1064,7 @@ impl mod_api::Hooks for RedPower {
                 && let Some(plan) = Plan::decode(text)
             {
                 let lines = plan.lines().into_iter().map(Text::literal);
-                event.lines.extend(lines.map(|line| (line, 0xAA_AAAA)));
+                event.lines.extend(lines.map(|line| (line, 0xFFAA_AAAA)));
             }
         }
     }
@@ -1102,6 +1113,7 @@ impl mod_api::Hooks for RedPower {
 
         r.register_recipe_type("rustpower_2:alloy_furnace");
         r.register_raw_recipe_serializer("rustpower_2:alloy_furnace", "rustpower_2:alloy_furnace");
+        glue::volcano::register(r);
         let _ = game::DUST.set(r.particle_key("minecraft:dust"));
         for name in TICKING {
             let id = format!("rustpower_2:{name}");
