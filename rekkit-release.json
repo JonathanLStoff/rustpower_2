@@ -6,5 +6,6 @@
   "original_display_name": "RedPower 2",
   "human_approved": true,
   "human_approved_at": "2026-12-27",
-  "standalone_repo": "https://github.com/JonathanLStoff/rustpower_2"
+  "standalone_repo": "https://github.com/JonathanLStoff/rustpower_2",
+  "asset_status": "ready"
 }
